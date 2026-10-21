@@ -36,3 +36,5 @@ Thumbs.db
 
 # VS Code local settings
 .vscode/
+# Local ESP32 Wi-Fi credentials
+esp32/firmware/main/wifi_config.h
