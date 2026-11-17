@@ -1,716 +1,133 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
-
-    <meta
-        name="description"
-        content="IoT Honeypot Security Dashboard with Blockchain-Backed Attack Logging"
-    >
-
-    <title>HONEYGUARD | IoT Security Dashboard</title>
-
-    <!-- Styles -->
-    <link
-        rel="stylesheet"
-        href="css/style.css"
-    >
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HONEYGUARD evidence log</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
 </head>
-
-
 <body>
-
-    <div class="app">
-
-        <!-- =========================================
-             SIDEBAR
-        ========================================== -->
-        <aside
-            class="sidebar"
-            aria-label="Dashboard navigation"
-        >
-
-            <!-- BRAND -->
-            <div class="brand">
-
-                <div
-                    class="brand-icon"
-                    aria-hidden="true"
-                >
-                    ⬡
-                </div>
-
-                <div class="brand-text">
-                    <h1>HONEYGUARD</h1>
-
-                    <span>
-                        IoT SECURITY
-                    </span>
-                </div>
-
-            </div>
-
-
-            <!-- NAVIGATION -->
-            <nav
-                class="nav-menu"
-                aria-label="Main navigation"
-            >
-
-                <a
-                    href="#dashboard"
-                    class="nav-item active"
-                >
-                    <span
-                        class="nav-icon"
-                        aria-hidden="true"
-                    >
-                        ▦
-                    </span>
-
-                    <span>
-                        Dashboard
-                    </span>
-                </a>
-
-
-                <a
-                    href="#recent-attacks"
-                    class="nav-item"
-                >
-                    <span
-                        class="nav-icon"
-                        aria-hidden="true"
-                    >
-                        ⚠
-                    </span>
-
-                    <span>
-                        Live Attacks
-                    </span>
-                </a>
-
-
-                <a
-                    href="#blockchain-integrity"
-                    class="nav-item"
-                >
-                    <span
-                        class="nav-icon"
-                        aria-hidden="true"
-                    >
-                        ⛓
-                    </span>
-
-                    <span>
-                        Blockchain
-                    </span>
-                </a>
-
-
-                <a
-                    href="#protocol-activity"
-                    class="nav-item"
-                >
-                    <span
-                        class="nav-icon"
-                        aria-hidden="true"
-                    >
-                        ◉
-                    </span>
-
-                    <span>
-                        Protocols
-                    </span>
-                </a>
-
-            </nav>
-
-
-            <!-- SYSTEM STATUS -->
-            <div class="sidebar-footer">
-
-                <div
-                    class="system-status"
-                    aria-live="polite"
-                >
-
-                    <span
-                        class="status-dot"
-                        id="system-status-dot"
-                        aria-hidden="true"
-                    ></span>
-
-                    <div>
-
-                        <span class="status-label">
-                            SYSTEM STATUS
-                        </span>
-
-                        <strong id="system-status">
-                            INITIALIZING...
-                        </strong>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-        </aside>
-
-
-        <!-- =========================================
-             MAIN CONTENT
-        ========================================== -->
-        <main
-            class="main-content"
-            id="dashboard"
-        >
-
-            <!-- TOPBAR -->
-            <header class="topbar">
-
-                <div>
-
-                    <p class="breadcrumb">
-                        SECURITY OPERATIONS CENTER
-                    </p>
-
-                    <h2>
-                        IoT Honeypot Dashboard
-                    </h2>
-
-                </div>
-
-
-                <div class="topbar-right">
-
-                    <div
-                        class="live-indicator"
-                        aria-label="Live monitoring enabled"
-                    >
-
-                        <span
-                            class="live-dot"
-                            aria-hidden="true"
-                        ></span>
-
-                        <span>
-                            LIVE MONITORING
-                        </span>
-
-                    </div>
-
-
-                    <div
-                        class="time-display"
-                        aria-label="Current time"
-                    >
-
-                        <span id="current-time">
-                            Loading...
-                        </span>
-
-                    </div>
-
-                </div>
-
-            </header>
-
-
-            <!-- =====================================
-                 SECURITY STATISTICS
-            ====================================== -->
-            <section
-                class="stats-grid"
-                aria-label="Security overview"
-            >
-
-                <!-- TOTAL ATTACKS -->
-                <article class="stat-card">
-
-                    <div class="stat-header">
-
-                        <span>
-                            Total Attacks
-                        </span>
-
-                        <span
-                            class="stat-icon"
-                            aria-hidden="true"
-                        >
-                            ⚡
-                        </span>
-
-                    </div>
-
-                    <h3 id="total-attacks">
-                        --
-                    </h3>
-
-                    <p>
-                        Recorded honeypot events
-                    </p>
-
-                </article>
-
-
-                <!-- HIGH RISK -->
-                <article class="stat-card danger">
-
-                    <div class="stat-header">
-
-                        <span>
-                            High Risk
-                        </span>
-
-                        <span
-                            class="stat-icon"
-                            aria-hidden="true"
-                        >
-                            ⚠
-                        </span>
-
-                    </div>
-
-                    <h3 id="high-risk-attacks">
-                        --
-                    </h3>
-
-                    <p>
-                        Requires immediate attention
-                    </p>
-
-                </article>
-
-
-                <!-- AVERAGE RISK -->
-                <article class="stat-card warning">
-
-                    <div class="stat-header">
-
-                        <span>
-                            Average Risk
-                        </span>
-
-                        <span
-                            class="stat-icon"
-                            aria-hidden="true"
-                        >
-                            ◈
-                        </span>
-
-                    </div>
-
-                    <h3 id="average-risk-score">
-                        --
-                    </h3>
-
-                    <p>
-                        Overall threat exposure
-                    </p>
-
-                </article>
-
-
-                <!-- BLOCKCHAIN -->
-                <article
-                    class="stat-card blockchain-card"
-                    id="blockchain-status"
-                    aria-live="polite"
-                >
-
-                    <div class="stat-header">
-
-                        <span>
-                            Blockchain
-                        </span>
-
-                        <span
-                            class="stat-icon"
-                            aria-hidden="true"
-                        >
-                            ⛓
-                        </span>
-
-                    </div>
-
-                    <h3 id="blockchain-valid">
-                        CHECKING...
-                    </h3>
-
-                    <p id="total-blocks">
-                        -- blocks
-                    </p>
-
-                </article>
-
-            </section>
-
-
-            <!-- =====================================
-                 ANALYTICS GRID
-            ====================================== -->
-            <section
-                class="dashboard-grid"
-                aria-label="Security analytics"
-            >
-
-                <!-- ATTACK TIMELINE -->
-                <article class="panel panel-large">
-
-                    <div class="panel-header">
-
-                        <div>
-
-                            <h3>
-                                Attack Activity
-                            </h3>
-
-                            <p>
-                                Honeypot events over time
-                            </p>
-
-                        </div>
-
-                        <span class="panel-badge">
-                            LIVE
-                        </span>
-
-                    </div>
-
-                    <div class="chart-container">
-
-                        <canvas
-                            id="attack-timeline-chart"
-                            aria-label="Attack activity timeline chart"
-                            role="img"
-                        ></canvas>
-
-                    </div>
-
-                </article>
-
-
-                <!-- THREAT LEVEL -->
-                <article class="panel threat-panel">
-
-                    <div class="panel-header">
-
-                        <div>
-
-                            <h3>
-                                Threat Level
-                            </h3>
-
-                            <p>
-                                Current environment status
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="threat-display">
-
-                        <div
-                            class="threat-circle"
-                            id="threat-circle"
-                        >
-
-                            <span id="threat-score">
-                                --
-                            </span>
-
-                        </div>
-
-                        <h2 id="threat-level">
-                            ANALYZING
-                        </h2>
-
-                        <p>
-                            Based on recorded attack risk
-                        </p>
-
-                    </div>
-
-                </article>
-
-
-                <!-- PROTOCOL ACTIVITY -->
-                <article
-                    class="panel"
-                    id="protocol-activity"
-                >
-
-                    <div class="panel-header">
-
-                        <div>
-
-                            <h3>
-                                Protocol Activity
-                            </h3>
-
-                            <p>
-                                Attacks by protocol
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="chart-container">
-
-                        <canvas
-                            id="protocol-chart"
-                            aria-label="Protocol activity chart"
-                            role="img"
-                        ></canvas>
-
-                    </div>
-
-                </article>
-
-
-                <!-- ATTACK TYPES -->
-                <article class="panel">
-
-                    <div class="panel-header">
-
-                        <div>
-
-                            <h3>
-                                Threats by Type
-                            </h3>
-
-                            <p>
-                                Detected attack categories
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="chart-container">
-
-                        <canvas
-                            id="attack-type-chart"
-                            aria-label="Attack type distribution chart"
-                            role="img"
-                        ></canvas>
-
-                    </div>
-
-                </article>
-
-
-                <!-- RISK DISTRIBUTION -->
-                <article class="panel">
-
-                    <div class="panel-header">
-
-                        <div>
-
-                            <h3>
-                                Risk Distribution
-                            </h3>
-
-                            <p>
-                                Low, medium and high risk events
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="chart-container">
-
-                        <canvas
-                            id="risk-chart"
-                            aria-label="Risk distribution chart"
-                            role="img"
-                        ></canvas>
-
-                    </div>
-
-                </article>
-
-
-                <!-- BLOCKCHAIN INTEGRITY -->
-                <article
-                    class="panel blockchain-panel"
-                    id="blockchain-integrity"
-                >
-
-                    <div class="panel-header">
-
-                        <div>
-
-                            <h3>
-                                Blockchain Integrity
-                            </h3>
-
-                            <p>
-                                Immutable attack evidence verification
-                            </p>
-
-                        </div>
-
-                        <span
-                            id="blockchain-badge"
-                            class="integrity-badge"
-                            aria-live="polite"
-                        >
-                            CHECKING
-                        </span>
-
-                    </div>
-
-
-                    <div class="blockchain-content">
-
-                        <div
-                            class="chain-visual"
-                            aria-label="Blockchain chain visualization"
-                        >
-
-                            <span aria-hidden="true">⬢</span>
-                            <span aria-hidden="true">→</span>
-                            <span aria-hidden="true">⬢</span>
-                            <span aria-hidden="true">→</span>
-                            <span aria-hidden="true">⬢</span>
-
-                        </div>
-
-
-                        <p
-                            id="blockchain-message"
-                            aria-live="polite"
-                        >
-                            Verifying chain integrity...
-                        </p>
-
-                    </div>
-
-                </article>
-
-            </section>
-
-
-            <!-- =====================================
-                 RECENT ATTACKS
-            ====================================== -->
-            <section
-                class="panel attacks-panel"
-                id="recent-attacks"
-                aria-label="Recent attack activity"
-            >
-
-                <div class="panel-header">
-
-                    <div>
-
-                        <h3>
-                            Recent Attack Activity
-                        </h3>
-
-                        <p>
-                            Latest interactions detected by honeypot nodes
-                        </p>
-
-                    </div>
-
-                    <span class="panel-badge">
-                        LIVE FEED
-                    </span>
-
-                </div>
-
-
-                <div class="table-wrapper">
-
-                    <table>
-
-                        <thead>
-
-                            <tr>
-
-                                <th scope="col">TIME</th>
-                                <th scope="col">SOURCE IP</th>
-                                <th scope="col">PROTOCOL</th>
-                                <th scope="col">SERVICE</th>
-                                <th scope="col">ATTACK TYPE</th>
-                                <th scope="col">RISK</th>
-                                <th scope="col">BLOCKCHAIN</th>
-
-                            </tr>
-
-                        </thead>
-
-
-                        <tbody
-                            id="recent-attacks-body"
-                            aria-live="polite"
-                        >
-
-                            <tr>
-
-                                <td colspan="7">
-                                    Loading attack data...
-                                </td>
-
-                            </tr>
-
-                        </tbody>
-
-                    </table>
-
-                </div>
-
-            </section>
-
-
-            <!-- FOOTER -->
-            <footer class="dashboard-footer">
-
-                <span>
-                    IoT Honeypot Security System
-                </span>
-
-                <span>
-                    Blockchain-Backed Attack Logging
-                </span>
-
-            </footer>
-
-        </main>
-
+<header class="top">
+  <div class="top-title">
+    <h1>HONEYGUARD</h1>
+    <p>Evidence log for the ESP32 honeypot</p>
+  </div>
+  <div class="top-actions">
+    <span id="updated" class="muted" role="status">Loading</span>
+    <button id="refresh" type="button">Refresh now</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" role="alert" hidden></div>
+
+<form id="token-form" class="token" hidden>
+  <label for="token-input">This backend requires an admin token to read events.</label>
+  <input id="token-input" type="password" autocomplete="off" required>
+  <button type="submit">Use token</button>
+</form>
+
+<main id="main">
+  <section class="seal" id="seal" aria-labelledby="seal-title">
+    <div class="seal-head">
+      <div>
+        <h2 id="seal-title">Checking the hash chain</h2>
+        <p id="seal-sub" class="muted"></p>
+      </div>
+      <button id="checkpoint" type="button" class="quiet">Record checkpoint</button>
     </div>
+    <ol id="chain" class="chain" aria-label="Most recent blocks, oldest first"></ol>
+    <div class="failures-wrap">
+    <table id="failures" class="failures" hidden>
+      <caption>What verification found</caption>
+      <thead><tr><th>Finding</th><th>Block</th><th>Event</th><th>Detail</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    </div>
+  </section>
 
+  <div class="layout">
+    <section class="events" aria-labelledby="events-title">
+      <div class="events-head">
+        <h2 id="events-title">Recorded events</h2>
+        <span id="count" class="muted"></span>
+      </div>
+      <form id="filters" class="filters">
+        <label>Protocol
+          <select name="protocol">
+            <option value="">All</option><option>HTTP</option>
+            <option>TELNET</option><option>MQTT</option>
+          </select></label>
+        <label>Severity
+          <select name="severity">
+            <option value="">All</option><option value="critical">Critical</option>
+            <option value="high">High</option><option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select></label>
+        <label>Event type
+          <select name="attack_type" id="type-filter"><option value="">All</option></select></label>
+        <label>Time
+          <select name="window">
+            <option value="">All time</option><option value="3600">Last hour</option>
+            <option value="86400">Last 24 hours</option>
+            <option value="604800">Last 7 days</option>
+          </select></label>
+        <label class="grow">Search payload, path or address
+          <input name="q" type="search" maxlength="100"></label>
+        <button type="reset" class="quiet">Clear filters</button>
+      </form>
+      <div class="table-wrap">
+        <table id="events">
+          <thead><tr>
+            <th>Time</th><th>Source</th><th>Protocol</th><th>Event type</th>
+            <th>Severity</th><th>Path or topic</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="events-empty" class="empty" hidden></p>
+      </div>
+      <div class="pager">
+        <button id="prev" type="button" class="quiet">Newer</button>
+        <span id="page" class="muted"></span>
+        <button id="next" type="button" class="quiet">Older</button>
+      </div>
+    </section>
 
-    <!-- =========================================
-         JAVASCRIPT
-    ========================================== -->
+    <aside class="rail">
+      <section aria-labelledby="status-title">
+        <h2 id="status-title">System</h2>
+        <dl id="status" class="status"></dl>
+      </section>
+      <section aria-labelledby="totals-title">
+        <h2 id="totals-title">Totals</h2>
+        <dl id="totals" class="totals"></dl>
+      </section>
+      <section aria-labelledby="proto-title">
+        <h2 id="proto-title">By protocol</h2>
+        <div id="by-protocol" class="bars"></div>
+      </section>
+      <section aria-labelledby="sev-title">
+        <h2 id="sev-title">By severity</h2>
+        <div id="by-severity" class="bars"></div>
+      </section>
+      <section aria-labelledby="src-title">
+        <h2 id="src-title">Most active sources</h2>
+        <div id="by-source" class="bars"></div>
+      </section>
+    </aside>
+  </div>
+</main>
 
-    <!-- Chart.js loads FIRST -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="detail-head">
+    <h2 id="detail-title">Event</h2>
+    <button id="detail-close" type="button" class="quiet">Close</button>
+  </div>
+  <p id="detail-integrity" class="integrity"></p>
+  <dl id="detail-fields" class="fields"></dl>
+</dialog>
 
-    <!-- Application configuration -->
-    <script src="js/config.js"></script>
-
-    <!-- Chart rendering functions -->
-    <script src="js/charts.js"></script>
-
-    <!-- Dashboard controller -->
-    <script src="js/dashboard.js"></script>
-
+<script src="js/config.js"></script>
+<script src="js/dashboard.js"></script>
 </body>
-
 </html>

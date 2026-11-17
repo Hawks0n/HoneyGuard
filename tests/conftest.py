@@ -79,8 +79,7 @@ def start_server(kind: str, settings: Settings):
         thread.start()
 
         def stop():
-            server.shutdown()
-            server.server_close()
+            server.stop()
     else:
         pytest.importorskip(
             "fastapi", reason="FastAPI is not installed in this environment")

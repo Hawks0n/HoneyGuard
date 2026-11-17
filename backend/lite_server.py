@@ -12,6 +12,7 @@ import argparse
 import json
 import logging
 import mimetypes
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -36,6 +37,11 @@ def make_handler(svc: HoneyguardService, frontend: Path):
         def setup(self):
             super().setup()
             self.connection.settimeout(15)      # slow clients cannot pin a thread
+            self.server.open_connections.add(self.connection)
+
+        def finish(self):
+            self.server.open_connections.discard(self.connection)
+            super().finish()
 
         def log_message(self, fmt, *args):
             log.debug("%s %s", self.address_string(), fmt % args)
@@ -151,6 +157,20 @@ def create_server(settings: Settings, host: str = "127.0.0.1",
     server = ThreadingHTTPServer((host, port), make_handler(svc, FRONTEND_DIR))
     server.daemon_threads = True
     server.service = svc
+    server.open_connections = set()
+
+    def stop() -> None:
+        """Stop accepting and drop keep-alive connections, as a process
+        exit would."""
+        server.shutdown()
+        server.server_close()
+        for connection in list(server.open_connections):
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    server.stop = stop
     return server
 
 

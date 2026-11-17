@@ -96,8 +96,7 @@ def test_services_stay_responsive_and_events_arrive_after_backend_returns(
             assert wait_for(lambda: len(svc.nodes()) == 1, 5)
             assert svc.nodes()[0]["online"] is True
         finally:
-            server.shutdown()
-            server.server_close()
+            server.stop()
         assert pot.sanitizer_findings() == []
     finally:
         pot.stop()
