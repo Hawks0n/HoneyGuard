@@ -70,6 +70,12 @@ int hg_backend_post(const char *path, const char *json)
     return status;
 }
 
+void hg_platform_heap(uint32_t *free_bytes, uint32_t *min_free_bytes)
+{
+    *free_bytes = 0;
+    *min_free_bytes = 0;
+}
+
 uint32_t hg_platform_random32(void)
 {
     const char *fixed = getenv("HG_BOOT_NONCE");

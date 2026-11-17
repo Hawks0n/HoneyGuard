@@ -405,8 +405,14 @@ static bool start_wifi(void)
         sizeof(config.sta.password)
     );
 
-    /* Keep compatible security defaults; inspect scan results first. */
-    config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    /*
+     * With a password configured, refuse to join anything weaker than
+     * WPA2-PSK, so an open access point that copies the SSID cannot
+     * capture the device. An empty password means an open lab network.
+     */
+    config.sta.threshold.authmode = sizeof(HONEYGUARD_WIFI_PASSWORD) > 1
+                                        ? WIFI_AUTH_WPA2_PSK
+                                        : WIFI_AUTH_OPEN;
     config.sta.pmf_cfg.capable = true;
     config.sta.pmf_cfg.required = false;
 

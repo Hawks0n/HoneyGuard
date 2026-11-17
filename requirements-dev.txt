@@ -1,0 +1,8 @@
+# Tests: pip install -r requirements-dev.txt
+# Firmware host tests also need gcc (Linux, macOS or WSL).
+# Dashboard tests also need a browser: `playwright install chromium`,
+# or an installed Google Chrome. Without one they are skipped.
+-r requirements.txt
+pytest==9.1.1
+requests==2.34.2
+playwright==1.63.0

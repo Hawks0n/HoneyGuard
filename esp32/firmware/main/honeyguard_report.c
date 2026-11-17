@@ -334,6 +334,19 @@ static void report_task(void *arg)
             if (status < 200 || status >= 300) {
                 ESP_LOGW(TAG, "heartbeat not accepted (result %d)", status);
             }
+
+            uint32_t heap_free = 0, heap_min = 0;
+
+            hg_platform_heap(&heap_free, &heap_min);
+            ESP_LOGI(TAG, "health: heap free %u, lowest %u; events queued %u,"
+                     " delivered %u, dropped full/rate/undeliverable %u/%u/%u,"
+                     " rejected %u",
+                     (unsigned)heap_free, (unsigned)heap_min,
+                     (unsigned)s_stats.queued, (unsigned)s_stats.delivered,
+                     (unsigned)s_stats.dropped_queue_full,
+                     (unsigned)s_stats.dropped_rate_limited,
+                     (unsigned)s_stats.dropped_undeliverable,
+                     (unsigned)s_stats.rejected_by_backend);
         }
     }
 }

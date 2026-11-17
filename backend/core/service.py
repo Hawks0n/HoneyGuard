@@ -47,6 +47,16 @@ class HoneyguardService:
         self.settings = settings
         self.store = Store(settings.db_path)
         self.started = time.monotonic()
+        if not settings.device_token:
+            log.warning("HONEYGUARD_DEVICE_TOKEN is not set: any host that "
+                        "can reach this backend can submit events")
+        if not settings.admin_token:
+            log.warning("HONEYGUARD_ADMIN_TOKEN is not set: any host that "
+                        "can reach this backend can read events and the "
+                        "dashboard")
+        if not settings.checkpoint_key:
+            log.warning("HONEYGUARD_CHECKPOINT_KEY is not set: chain "
+                        "checkpoints are unsigned")
 
     # ------------------------------------------------------------- auth
 

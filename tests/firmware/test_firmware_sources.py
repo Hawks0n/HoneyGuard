@@ -1,6 +1,7 @@
 """Checks on the firmware source tree that do not need a board: unit tests
 of the HTTP reporting gate, a syntax/type check of the ESP-only files, and
 configuration consistency."""
+import os
 import re
 import shutil
 import subprocess
@@ -10,7 +11,9 @@ import pytest
 from tests.firmware.conftest import FW, HOST
 
 MAIN = FW / "main"
-gcc = pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc not installed")
+gcc = pytest.mark.skipif(
+    os.name == "nt" or shutil.which("gcc") is None,
+    reason="needs gcc on a POSIX system (Linux, macOS or WSL)")
 
 
 @gcc

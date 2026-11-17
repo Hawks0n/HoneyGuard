@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "esp_err.h"
 enum { WIFI_EVENT_STA_START, WIFI_EVENT_STA_DISCONNECTED };
-typedef enum { WIFI_AUTH_OPEN } wifi_auth_mode_t;
+typedef enum { WIFI_AUTH_OPEN, WIFI_AUTH_WPA2_PSK = 3 } wifi_auth_mode_t;
 typedef enum { WIFI_MODE_STA } wifi_mode_t;
 typedef enum { WIFI_IF_STA } wifi_interface_t;
 typedef struct { uint8_t ssid[33]; int8_t rssi; uint8_t primary; wifi_auth_mode_t authmode; } wifi_ap_record_t;

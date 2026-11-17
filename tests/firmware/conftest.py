@@ -60,6 +60,9 @@ VARIANTS = {
 
 @pytest.fixture(scope="session")
 def build(tmp_path_factory):
+    if os.name == "nt":
+        pytest.skip("firmware host tests need a POSIX system: run them in "
+                    "WSL, Linux or macOS")
     if shutil.which("gcc") is None:
         pytest.skip("gcc is not installed; firmware host tests need it")
     out = tmp_path_factory.mktemp("fwbin")

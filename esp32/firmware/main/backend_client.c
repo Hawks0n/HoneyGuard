@@ -5,6 +5,7 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_system.h"
 
 #include "honeyguard_config.h"
 #include "honeyguard_report.h"
@@ -67,4 +68,10 @@ int hg_backend_post(const char *path, const char *json)
 uint32_t hg_platform_random32(void)
 {
     return esp_random();
+}
+
+void hg_platform_heap(uint32_t *free_bytes, uint32_t *min_free_bytes)
+{
+    *free_bytes = esp_get_free_heap_size();
+    *min_free_bytes = esp_get_minimum_free_heap_size();
 }

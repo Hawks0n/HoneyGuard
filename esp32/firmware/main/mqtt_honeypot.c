@@ -45,7 +45,7 @@
 #define MQTT_HONEYPOT_PORT 1883
 #endif
 
-#define MQTT_TASK_STACK          4096
+#define MQTT_TASK_STACK          5120   /* 4096 left little room for logging */
 #define MQTT_TASK_PRIORITY       5
 #define MQTT_LISTEN_BACKLOG      2
 
