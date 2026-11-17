@@ -1,6 +1,11 @@
+/*
+ * HONEYGUARD firmware entry point: Wi-Fi, the HTTP honeypot (port 80) and
+ * start-up of the Telnet (23) and MQTT (1883) honeypots and the reporter.
+ *
+ * Local settings live in wifi_config.h (see wifi_config.example.h).
+ */
 
 #include <stdbool.h>
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,8 +15,6 @@
 
 #include "esp_event.h"
 #include "esp_http_server.h"
-#include "esp_http_client.h"
-#include "cJSON.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -20,9 +23,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 
-#include "wifi_config.h"
+#include "honeyguard_config.h"
 #include "honeyguard_report.h"
+#include "http_detect.h"
 #include "mqtt_honeypot.h"
+#include "telnet_honeypot.h"
 
 #define WIFI_SCAN_MAX_RESULTS 10
 #define WIFI_CONNECT_TIMEOUT_MS 30000
@@ -83,6 +88,12 @@ static void wifi_event_handler(
             "Connected; IP: " IPSTR,
             IP2STR(&event->ip_info.ip)
         );
+
+        char ip_text[16];
+
+        snprintf(ip_text, sizeof(ip_text), IPSTR,
+                 IP2STR(&event->ip_info.ip));
+        honeyguard_report_set_ip(ip_text);
 
         xEventGroupSetBits(
             wifi_event_group,
@@ -150,70 +161,9 @@ static void scan_wifi_networks(void)
 }
 
 /*
- * HONEYGUARD event reporter.
- * Keep captured input bounded and never execute submitted payloads.
+ * HTTP honeypot. Captured input is bounded and never executed.
  */
-#define BACKEND_URL "http://10.226.27.187:8000/attacks"
-#define HONEYGUARD_NODE_ID "HONEYGUARD-ESP32-01"
 #define MAX_CAPTURE_BODY 512
-#define MAX_CAPTURE_QUERY 255
-#define MAX_CAPTURE_PAYLOAD 512
-
-static bool contains_ci(const char *text, const char *needle)
-{
-    if (text == NULL || needle == NULL || *needle == '\0') {
-        return false;
-    }
-
-    size_t needle_len = strlen(needle);
-
-    for (; *text != '\0'; text++) {
-        size_t i = 0;
-
-        while (i < needle_len && text[i] != '\0' &&
-               tolower((unsigned char)text[i]) ==
-               tolower((unsigned char)needle[i])) {
-            i++;
-        }
-
-        if (i == needle_len) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-static bool is_sensitive_path(const char *path)
-{
-    return strcasecmp(path, "/login") == 0 ||
-           strcasecmp(path, "/admin") == 0 ||
-           strcasecmp(path, "/admin/login") == 0;
-}
-
-static bool is_suspicious_request(
-    const char *endpoint,
-    const char *payload)
-{
-    if (is_sensitive_path(endpoint)) {
-        return true;
-    }
-
-    const char *needles[] = {
-        "../", ";", "&&", "||", "wget ", "curl ",
-        "/bin/sh", "/bin/bash", "chmod ", "rm -rf",
-        "password=", "username=", "admin:admin", "root:root"
-    };
-
-    for (size_t i = 0; i < sizeof(needles) / sizeof(needles[0]); i++) {
-        if (contains_ci(endpoint, needles[i]) ||
-            contains_ci(payload, needles[i])) {
-            return true;
-        }
-    }
-
-    return false;
-}
 
 static const char *request_method_name(httpd_method_t method)
 {
@@ -247,93 +197,9 @@ static bool get_client_ip(httpd_req_t *req, char *out, size_t out_size)
     return true;
 }
 
-/*
- * Shared by every honeypot service (see honeyguard_report.h).
- * The JSON field names are the backend /attacks contract; do not rename.
- */
-void honeyguard_report_event(
-    const char *source_ip,
-    const char *protocol,
-    const char *service,
-    const char *endpoint,
-    const char *method,
-    const char *payload)
-{
-    cJSON *root = cJSON_CreateObject();
+/* The HTTP server runs handlers on one task, so this buffer is not shared. */
+static char s_decode_scratch[520];
 
-    if (root == NULL) {
-        ESP_LOGE(TAG, "Could not allocate attack event JSON");
-        return;
-    }
-
-    cJSON_AddStringToObject(root, "node_id", HONEYGUARD_NODE_ID);
-    cJSON_AddStringToObject(root, "source_ip", source_ip);
-    cJSON_AddStringToObject(root, "protocol", protocol);
-    cJSON_AddStringToObject(root, "service", service);
-
-    if (endpoint != NULL) {
-        cJSON_AddStringToObject(root, "endpoint", endpoint);
-    }
-
-    if (method != NULL) {
-        cJSON_AddStringToObject(root, "method", method);
-    }
-
-    if (payload != NULL && payload[0] != '\0') {
-        cJSON_AddStringToObject(root, "payload", payload);
-    }
-
-    char *json = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-
-    if (json == NULL) {
-        ESP_LOGE(TAG, "Could not serialize attack event");
-        return;
-    }
-
-    esp_http_client_config_t config = {
-        .url = BACKEND_URL,
-        .method = HTTP_METHOD_POST,
-        .timeout_ms = 1800,
-        .disable_auto_redirect = true
-    };
-
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-
-    if (client == NULL) {
-        ESP_LOGE(TAG, "Could not initialize backend HTTP client");
-        cJSON_free(json);
-        return;
-    }
-
-    esp_http_client_set_header(
-        client, "Content-Type", "application/json");
-
-    esp_err_t err = esp_http_client_set_post_field(
-        client, json, (int)strlen(json));
-
-    if (err == ESP_OK) {
-        err = esp_http_client_perform(client);
-    }
-
-    if (err == ESP_OK) {
-        int status = esp_http_client_get_status_code(client);
-
-        if (status >= 200 && status < 300) {
-            ESP_LOGI(TAG, "Attack event accepted by backend (HTTP %d)",
-                     status);
-        } else {
-            ESP_LOGW(TAG, "Backend rejected event (HTTP %d)", status);
-        }
-    } else {
-        ESP_LOGW(TAG, "Attack report failed: %s", esp_err_to_name(err));
-    }
-
-    esp_http_client_cleanup(client);
-    cJSON_free(json);
-}
-
-/* HTTP events keep the exact fields they were sent with before. */
 static void report_attack(
     const char *source_ip,
     const char *endpoint,
@@ -344,15 +210,11 @@ static void report_attack(
         source_ip, "HTTP", "http", endpoint, method, payload);
 }
 
-/* Lightweight HTTP honeypot handler with suspicious-request reporting. */
-
-
-/* Start HTTP service on port 80. */
 static esp_err_t honeypot_handler(httpd_req_t *req)
 {
     char endpoint[256] = {0};
     char query[256] = {0};
-    char body[513] = {0};
+    char body[MAX_CAPTURE_BODY + 1] = {0};
     char payload[513] = {0};
     char source_ip[INET_ADDRSTRLEN] = "0.0.0.0";
 
@@ -367,9 +229,17 @@ static esp_err_t honeypot_handler(httpd_req_t *req)
         query[0] = '\0';
     }
 
-    if (req->content_len > 512) {
+    const char *method = request_method_name(req->method);
+
+    if (req->content_len > MAX_CAPTURE_BODY) {
         ESP_LOGW(TAG, "Oversized request body: %d bytes",
                  (int)req->content_len);
+        get_client_ip(req, source_ip, sizeof(source_ip));
+        snprintf(payload, sizeof(payload),
+                 "reason=oversized_body&declared_len=%d",
+                 (int)req->content_len);
+        honeyguard_report_event(source_ip, "HTTP", "http", endpoint,
+                                "MALFORMED", payload);
         httpd_resp_set_status(req, "413 Payload Too Large");
         httpd_resp_send(req, "Request body too large", HTTPD_RESP_USE_STRLEN);
         /* ESP_FAIL tells the HTTP server to close this connection. */
@@ -398,13 +268,22 @@ static esp_err_t honeypot_handler(httpd_req_t *req)
         strlcpy(payload, body, sizeof(payload));
     }
 
-    const char *method = request_method_name(req->method);
     ESP_LOGI(TAG, "HTTP %s %s", method, endpoint);
 
-    if (is_suspicious_request(endpoint, payload)) {
+    bool suspicious = hg_http_is_suspicious(
+        endpoint, payload, s_decode_scratch, sizeof(s_decode_scratch));
+
+    if (suspicious || HONEYGUARD_HTTP_REPORT_ALL) {
         get_client_ip(req, source_ip, sizeof(source_ip));
-        ESP_LOGW(TAG, "Suspicious request from %s: %s %s",
-                 source_ip, method, endpoint);
+
+        if (suspicious) {
+            ESP_LOGW(TAG, "Suspicious request from %s: %s %s",
+                     source_ip, method, endpoint);
+        }
+
+#if !HONEYGUARD_CAPTURE_PASSWORDS
+        hg_http_redact_passwords(payload);
+#endif
         report_attack(source_ip, endpoint, method, payload);
     }
 
@@ -413,10 +292,10 @@ static esp_err_t honeypot_handler(httpd_req_t *req)
         "<html><head>"
         "<meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        "<title>HONEYGUARD</title>"
+        "<title>Device</title>"
         "</head><body>"
-        "<h1>HONEYGUARD IoT Honeypot</h1>"
-        "<p>ESP32 HTTP service is online.</p>"
+        "<h1>Device Web Interface</h1>"
+        "<p>Service is online.</p>"
         "</body></html>";
 
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -424,6 +303,7 @@ static esp_err_t honeypot_handler(httpd_req_t *req)
 }
 
 /* Start HTTP service on port 80. */
+__attribute__((unused))
 static httpd_handle_t start_http_server(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -431,6 +311,17 @@ static httpd_handle_t start_http_server(void)
 
     config.server_port = 80;
     config.uri_match_fn = httpd_uri_match_wildcard;
+
+    /*
+     * Socket budget (CONFIG_LWIP_MAX_SOCKETS = 16):
+     *   HTTP 4 clients + 3 internal, Telnet 1 + 2, MQTT 1 + 1, reporter 1.
+     * Oldest idle HTTP connections are recycled instead of refusing new ones.
+     */
+    config.max_open_sockets = 4;
+    config.lru_purge_enable = true;
+    config.recv_wait_timeout = 5;
+    config.send_wait_timeout = 5;
+    config.stack_size = 6144;
 
     esp_err_t err = httpd_start(&server, &config);
 
@@ -574,22 +465,45 @@ void app_main(void)
 
     ESP_ERROR_CHECK(ret);
 
-    ESP_LOGI(TAG, "Starting HONEYGUARD");
+    ESP_LOGI(TAG, "Starting HONEYGUARD %s, node %s",
+             HONEYGUARD_FW_VERSION, HONEYGUARD_NODE_ID);
+    ESP_LOGI(TAG, "Backend: http://%s:%d  device token: %s",
+             HONEYGUARD_BACKEND_HOST, (int)HONEYGUARD_BACKEND_PORT,
+             sizeof(HONEYGUARD_DEVICE_TOKEN) > 1 ? "set" : "not set");
+    ESP_LOGI(TAG, "Services: HTTP=%d TELNET=%d MQTT=%d  capture passwords=%d",
+             HONEYGUARD_ENABLE_HTTP, HONEYGUARD_ENABLE_TELNET,
+             HONEYGUARD_ENABLE_MQTT, HONEYGUARD_CAPTURE_PASSWORDS);
+
+    /* The reporter starts first so services can queue events immediately;
+     * delivery simply retries until Wi-Fi and the backend are reachable. */
+    if (honeyguard_report_start() != 0) {
+        ESP_LOGE(TAG, "Event reporter initialization failed");
+    }
 
     if (!start_wifi()) {
         ESP_LOGE(TAG, "Wi-Fi initialization failed");
         return;
     }
 
+    /* Each service is independent: one failing to start does not stop
+     * the others. */
+#if HONEYGUARD_ENABLE_HTTP
     if (start_http_server() == NULL) {
-        ESP_LOGE(TAG, "HTTP server initialization failed");
-        return;
+        ESP_LOGE(TAG, "HTTP honeypot initialization failed");
     }
+#endif
 
-    /* MQTT is an additional service; HTTP keeps running if it fails. */
+#if HONEYGUARD_ENABLE_TELNET
+    if (telnet_honeypot_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Telnet honeypot initialization failed");
+    }
+#endif
+
+#if HONEYGUARD_ENABLE_MQTT
     if (mqtt_honeypot_start() != ESP_OK) {
         ESP_LOGE(TAG, "MQTT honeypot initialization failed");
     }
+#endif
 
     ESP_LOGI(TAG, "HONEYGUARD is ready");
 }

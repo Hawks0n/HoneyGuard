@@ -1,13 +1,23 @@
+/*
+ * Event reporter shared by every honeypot service.
+ *
+ * Services call honeyguard_report_event(); it never blocks on the network.
+ * Events are copied into a fixed-size queue and a dedicated task delivers
+ * them to the backend (POST /attacks) with retry and backoff. When the
+ * backend is unreachable the queue fills and further events are counted and
+ * dropped, so memory use is bounded and the services keep running.
+ */
 #pragma once
 
-/*
- * Shared event reporter. Implemented in honeyguard_main.c.
- *
- * Posts one event to the backend /attacks endpoint. Blocks for at most the
- * HTTP client timeout. Safe to call from any task. All strings must be
- * NUL-terminated, valid UTF-8 (callers that handle raw network bytes must
- * escape them first). endpoint, method and payload may be NULL.
- */
+#include <stdint.h>
+
+/* Create the queue and start the delivery task. Call once at startup.
+ * Returns 0 on success, -1 on failure. */
+int honeyguard_report_start(void);
+
+/* Queue one event. All strings are NUL-terminated; bytes outside printable
+ * ASCII are escaped as \xNN, so callers may pass raw request data.
+ * endpoint, method and payload may be NULL. Safe from any task. */
 void honeyguard_report_event(
     const char *source_ip,
     const char *protocol,
@@ -15,3 +25,28 @@ void honeyguard_report_event(
     const char *endpoint,
     const char *method,
     const char *payload);
+
+/* Current IPv4 address, included in heartbeats. */
+void honeyguard_report_set_ip(const char *ip);
+
+typedef struct {
+    uint32_t queued;
+    uint32_t delivered;
+    uint32_t dropped_queue_full;
+    uint32_t dropped_rate_limited;
+    uint32_t dropped_undeliverable;
+    uint32_t rejected_by_backend;
+} honeyguard_report_stats_t;
+
+void honeyguard_report_get_stats(honeyguard_report_stats_t *out);
+
+/*
+ * Transport, implemented per platform (backend_client.c on the ESP32).
+ * POST a JSON body to the backend path. Returns the HTTP status code, or
+ * -1 if the request could not be completed. Must not block for more than
+ * a few seconds.
+ */
+int hg_backend_post(const char *path, const char *json);
+
+/* 32 random bits, used to make event ids unique across reboots. */
+uint32_t hg_platform_random32(void);

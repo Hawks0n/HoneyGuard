@@ -7,28 +7,28 @@
  *
  * Scope and guarantees:
  *   - MQTT 3.1 (level 3) and 3.1.1 (level 4) sessions are accepted.
- *   - MQTT 5 CONNECT is parsed (so client id / credentials are captured) and
+ *   - MQTT 5 CONNECT is parsed (so client id / username are captured) and
  *     then refused with a v5 CONNACK, reason 0x84 "Unsupported Protocol
  *     Version". No MQTT 5 session is ever established.
  *   - QoS 0, 1 and 2 PUBLISH are acknowledged as the spec requires
  *     (PUBACK, or PUBREC -> PUBREL -> PUBCOMP).
  *   - One client is served at a time. Every read, write and session has a
- *     finite deadline, packets are size-capped, and reporting is rate-limited,
- *     so a hostile peer cannot hold the task or flood the backend.
+ *     finite deadline and packets are size-capped, so a hostile peer cannot
+ *     hold the task. Reporting is queued and rate-limited by the reporter.
  *   - Received bytes are only ever copied, escaped and reported; nothing is
  *     executed or interpreted beyond MQTT framing.
+ *   - Passwords are reported as a length only unless
+ *     HONEYGUARD_CAPTURE_PASSWORDS is set; message payloads are sampled to
+ *     HONEYGUARD_PAYLOAD_SAMPLE_BYTES.
  */
 
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <netinet/in.h>
-#include <arpa/inet.h>
 
 #include "esp_err.h"
 #include "esp_log.h"
@@ -36,14 +36,16 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "honeyguard_config.h"
 #include "honeyguard_report.h"
+#include "hg_util.h"
 #include "mqtt_honeypot.h"
 
 #ifndef MQTT_HONEYPOT_PORT
 #define MQTT_HONEYPOT_PORT 1883
 #endif
 
-#define MQTT_TASK_STACK          8192
+#define MQTT_TASK_STACK          4096
 #define MQTT_TASK_PRIORITY       5
 #define MQTT_LISTEN_BACKLOG      2
 
@@ -60,14 +62,8 @@
 #endif
 #define MQTT_SEND_MS             2000   /* total time to send one reply */
 
-#define MQTT_EVENTS_PER_SESSION  6
-#define MQTT_RATE_WINDOW_MS      60000
-#ifndef MQTT_RATE_MAX_EVENTS
-#define MQTT_RATE_MAX_EVENTS     20
-#endif
-
-#define MQTT_SAMPLE_BYTES        160    /* payload bytes sampled per event */
-#define MQTT_FIELD_BYTES         64     /* client id / user / pass / topic */
+#define MQTT_EVENTS_PER_SESSION  8      /* plus one DISCONNECT summary */
+#define MQTT_FIELD_BYTES         64     /* client id / user / topic */
 
 static const char *TAG = "HG_MQTT";
 
@@ -77,7 +73,9 @@ typedef struct {
     uint32_t start_ms;
     uint32_t idle_ms;
     int events;
+    unsigned packets;
     bool connected;
+    const char *close_reason;
 } mqtt_session_t;
 
 /* Single task => static scratch buffers keep the task stack small. */
@@ -85,128 +83,12 @@ static uint8_t s_packet[MQTT_MAX_PACKET];
 static char s_endpoint[224];
 static char s_payload[640];
 
-static uint32_t s_rate_window_start;
-static int s_rate_count;
-static unsigned s_rate_dropped;
-
-/* ------------------------------------------------------------------ time */
-
-static uint32_t now_ms(void)
-{
-    return (uint32_t)xTaskGetTickCount() * (uint32_t)portTICK_PERIOD_MS;
-}
-
-/* ------------------------------------------------- bounded string builder */
-
-typedef struct {
-    char *buf;
-    size_t cap;
-    size_t len;
-} sb_t;
-
-static void sb_init(sb_t *sb, char *buf, size_t cap)
-{
-    sb->buf = buf;
-    sb->cap = cap;
-    sb->len = 0;
-    buf[0] = '\0';
-}
-
-static void sb_putc(sb_t *sb, char c)
-{
-    if (sb->len + 1 < sb->cap) {
-        sb->buf[sb->len++] = c;
-        sb->buf[sb->len] = '\0';
-    }
-}
-
-static void sb_puts(sb_t *sb, const char *text)
-{
-    while (*text != '\0') {
-        sb_putc(sb, *text++);
-    }
-}
-
-static void sb_putu(sb_t *sb, unsigned value)
-{
-    char digits[12];
-    size_t n = 0;
-
-    do {
-        digits[n++] = (char)('0' + (value % 10U));
-        value /= 10U;
-    } while (value != 0U && n < sizeof(digits));
-
-    while (n > 0) {
-        sb_putc(sb, digits[--n]);
-    }
-}
-
-/*
- * Append untrusted bytes as printable ASCII. Anything else (including the
- * backslash itself) becomes \xNN, so the result is always valid UTF-8 for
- * JSON and the original bytes can be recovered from the record.
- */
-static void sb_put_escaped(sb_t *sb, const uint8_t *data, size_t len,
-                           size_t max_bytes)
-{
-    static const char hex[] = "0123456789abcdef";
-    size_t n = len < max_bytes ? len : max_bytes;
-
-    for (size_t i = 0; i < n; i++) {
-        uint8_t c = data[i];
-
-        if (c >= 0x20 && c <= 0x7e && c != '\\') {
-            sb_putc(sb, (char)c);
-        } else {
-            if (sb->len + 5 > sb->cap) {
-                break;
-            }
-            sb_putc(sb, '\\');
-            sb_putc(sb, 'x');
-            sb_putc(sb, hex[c >> 4]);
-            sb_putc(sb, hex[c & 0x0f]);
-        }
-    }
-
-    if (len > n) {
-        sb_puts(sb, "...");
-    }
-}
-
 /* ------------------------------------------------------------- reporting */
-
-static bool rate_allow(void)
-{
-    uint32_t now = now_ms();
-
-    if ((uint32_t)(now - s_rate_window_start) >= MQTT_RATE_WINDOW_MS) {
-        if (s_rate_dropped > 0) {
-            ESP_LOGW(TAG, "Rate limit dropped %u events in last window",
-                     s_rate_dropped);
-        }
-        s_rate_window_start = now;
-        s_rate_count = 0;
-        s_rate_dropped = 0;
-    }
-
-    if (s_rate_count >= MQTT_RATE_MAX_EVENTS) {
-        s_rate_dropped++;
-        return false;
-    }
-
-    s_rate_count++;
-    return true;
-}
 
 static void emit(mqtt_session_t *s, const char *endpoint,
                  const char *method, const char *payload)
 {
     if (s->events >= MQTT_EVENTS_PER_SESSION) {
-        return;
-    }
-
-    if (!rate_allow()) {
         return;
     }
 
@@ -218,101 +100,30 @@ static void emit(mqtt_session_t *s, const char *endpoint,
 static void emit_violation(mqtt_session_t *s, const char *reason,
                            unsigned packet_type)
 {
-    sb_t sb;
+    hg_sb_t sb;
 
-    sb_init(&sb, s_payload, sizeof(s_payload));
-    sb_puts(&sb, "reason=");
-    sb_puts(&sb, reason);
-    sb_puts(&sb, "&packet_type=");
-    sb_putu(&sb, packet_type);
+    hg_sb_init(&sb, s_payload, sizeof(s_payload));
+    hg_sb_puts(&sb, "reason=");
+    hg_sb_puts(&sb, reason);
+    hg_sb_puts(&sb, "&packet_type=");
+    hg_sb_putu(&sb, packet_type);
 
+    s->close_reason = "protocol_violation";
     emit(s, "mqtt/violation", "MALFORMED", s_payload);
 }
 
 /* ------------------------------------------------------------ socket I/O */
 
-static void set_timeout(int fd, int option, uint32_t ms)
+static hg_io_t mqtt_recv(mqtt_session_t *s, uint8_t *buf, size_t len,
+                         uint32_t budget_ms)
 {
-    struct timeval tv;
-
-    if (ms < 20) {
-        ms = 20;    /* zero would mean "block forever" */
-    }
-
-    tv.tv_sec = (time_t)(ms / 1000U);
-    tv.tv_usec = (suseconds_t)((ms % 1000U) * 1000U);
-    setsockopt(fd, SOL_SOCKET, option, &tv, sizeof(tv));
+    return hg_recv_exact(s->fd, buf, len, budget_ms, s->start_ms,
+                         MQTT_SESSION_MS);
 }
 
-/* Milliseconds left before the session's hard deadline (0 if passed). */
-static uint32_t session_left(const mqtt_session_t *s)
+static bool mqtt_send(mqtt_session_t *s, const uint8_t *buf, size_t len)
 {
-    uint32_t used = (uint32_t)(now_ms() - s->start_ms);
-
-    return used >= MQTT_SESSION_MS ? 0 : MQTT_SESSION_MS - used;
-}
-
-/*
- * Read exactly len bytes. The whole read must finish within budget_ms and
- * within the session deadline, so a peer cannot drip-feed one packet.
- */
-static bool recv_exact(mqtt_session_t *s, uint8_t *buf, size_t len,
-                       uint32_t budget_ms)
-{
-    uint32_t start = now_ms();
-    size_t got = 0;
-
-    while (got < len) {
-        uint32_t used = (uint32_t)(now_ms() - start);
-        uint32_t left = used >= budget_ms ? 0 : budget_ms - used;
-        uint32_t cap = session_left(s);
-
-        if (cap < left) {
-            left = cap;
-        }
-
-        if (left == 0) {
-            return false;
-        }
-
-        set_timeout(s->fd, SO_RCVTIMEO, left);
-
-        int n = (int)recv(s->fd, buf + got, len - got, 0);
-
-        if (n <= 0) {
-            return false;   /* closed, timed out or failed */
-        }
-
-        got += (size_t)n;
-    }
-
-    return true;
-}
-
-static bool send_all(mqtt_session_t *s, const uint8_t *buf, size_t len)
-{
-    uint32_t start = now_ms();
-    size_t sent = 0;
-
-    while (sent < len) {
-        uint32_t used = (uint32_t)(now_ms() - start);
-
-        if (used >= MQTT_SEND_MS) {
-            return false;
-        }
-
-        set_timeout(s->fd, SO_SNDTIMEO, MQTT_SEND_MS - used);
-
-        int n = (int)send(s->fd, buf + sent, len - sent, 0);
-
-        if (n <= 0) {
-            return false;
-        }
-
-        sent += (size_t)n;
-    }
-
-    return true;
+    return hg_send_all(s->fd, buf, len, MQTT_SEND_MS);
 }
 
 /* ------------------------------------------------------ packet primitives */
@@ -527,7 +338,7 @@ static step_t handle_connect(mqtt_session_t *s, uint8_t flags, cur_t c)
         /* Known protocol name, unsupported level: 3.x CONNACK, code 1. */
         static const uint8_t refuse[] = {0x20, 0x02, 0x00, 0x01};
 
-        send_all(s, refuse, sizeof(refuse));
+        mqtt_send(s, refuse, sizeof(refuse));
         emit_violation(s, "connect_protocol_level", 1);
         return STEP_CLOSE;
     }
@@ -586,19 +397,19 @@ static step_t handle_connect(mqtt_session_t *s, uint8_t flags, cur_t c)
         /* v5 CONNACK: no session, reason 0x84, zero properties. */
         static const uint8_t refuse_v5[] = {0x20, 0x03, 0x00, 0x84, 0x00};
 
-        send_all(s, refuse_v5, sizeof(refuse_v5));
+        mqtt_send(s, refuse_v5, sizeof(refuse_v5));
         result = "refused_mqtt5_unsupported";
         next = STEP_CLOSE;
     } else if (client_id_len == 0 && (level == 3 || !clean)) {
         static const uint8_t refuse_id[] = {0x20, 0x02, 0x00, 0x02};
 
-        send_all(s, refuse_id, sizeof(refuse_id));
+        mqtt_send(s, refuse_id, sizeof(refuse_id));
         result = "refused_client_id";
         next = STEP_CLOSE;
     } else {
         static const uint8_t accept_ack[] = {0x20, 0x02, 0x00, 0x00};
 
-        if (!send_all(s, accept_ack, sizeof(accept_ack))) {
+        if (!mqtt_send(s, accept_ack, sizeof(accept_ack))) {
             next = STEP_CLOSE;
         }
 
@@ -616,35 +427,41 @@ static step_t handle_connect(mqtt_session_t *s, uint8_t flags, cur_t c)
      * as a command-injection indicator. "username=" / "password=" appear
      * only when the client actually supplied credentials.
      */
-    sb_t sb;
+    hg_sb_t sb;
 
-    sb_init(&sb, s_payload, sizeof(s_payload));
-    sb_puts(&sb, "result=");
-    sb_puts(&sb, result);
-    sb_puts(&sb, "&level=");
-    sb_putu(&sb, level);
-    sb_puts(&sb, "&clean=");
-    sb_putu(&sb, clean ? 1U : 0U);
-    sb_puts(&sb, "&keepalive=");
-    sb_putu(&sb, keepalive);
-    sb_puts(&sb, "&client_id=");
-    sb_put_escaped(&sb, client_id, client_id_len, MQTT_FIELD_BYTES);
+    hg_sb_init(&sb, s_payload, sizeof(s_payload));
+    hg_sb_puts(&sb, "result=");
+    hg_sb_puts(&sb, result);
+    hg_sb_puts(&sb, "&level=");
+    hg_sb_putu(&sb, level);
+    hg_sb_puts(&sb, "&clean=");
+    hg_sb_putu(&sb, clean ? 1U : 0U);
+    hg_sb_puts(&sb, "&keepalive=");
+    hg_sb_putu(&sb, keepalive);
+    hg_sb_puts(&sb, "&client_id=");
+    hg_sb_put_escaped(&sb, client_id, client_id_len, MQTT_FIELD_BYTES);
 
     if (will) {
-        sb_puts(&sb, "&will_topic=");
-        sb_put_escaped(&sb, will_topic, will_topic_len, MQTT_FIELD_BYTES);
-        sb_puts(&sb, "&will_msg=");
-        sb_put_escaped(&sb, will_msg, will_msg_len, MQTT_FIELD_BYTES);
+        hg_sb_puts(&sb, "&will_topic=");
+        hg_sb_put_escaped(&sb, will_topic, will_topic_len, MQTT_FIELD_BYTES);
+        hg_sb_puts(&sb, "&will_msg=");
+        hg_sb_put_escaped(&sb, will_msg, will_msg_len, MQTT_FIELD_BYTES);
     }
 
     if (has_user) {
-        sb_puts(&sb, "&username=");
-        sb_put_escaped(&sb, user, user_len, MQTT_FIELD_BYTES);
+        hg_sb_puts(&sb, "&username=");
+        hg_sb_put_escaped(&sb, user, user_len, MQTT_FIELD_BYTES);
     }
 
     if (has_pass) {
-        sb_puts(&sb, "&password=");
-        sb_put_escaped(&sb, pass, pass_len, MQTT_FIELD_BYTES);
+#if HONEYGUARD_CAPTURE_PASSWORDS
+        hg_sb_puts(&sb, "&password=");
+        hg_sb_put_escaped(&sb, pass, pass_len, MQTT_FIELD_BYTES);
+#else
+        (void)pass;
+        hg_sb_puts(&sb, "&password_len=");
+        hg_sb_putu(&sb, pass_len);
+#endif
     }
 
     emit(s, "mqtt/connect", "CONNECT", s_payload);
@@ -683,25 +500,25 @@ static step_t handle_publish(mqtt_session_t *s, uint8_t flags, cur_t c)
             (uint8_t)(packet_id >> 8), (uint8_t)(packet_id & 0xff)
         };
 
-        if (!send_all(s, ack, sizeof(ack))) {
+        if (!mqtt_send(s, ack, sizeof(ack))) {
             return STEP_CLOSE;
         }
     }
 
-    sb_t sb;
+    hg_sb_t sb;
 
-    sb_init(&sb, s_endpoint, sizeof(s_endpoint));
-    sb_put_escaped(&sb, topic, topic_len, MQTT_FIELD_BYTES);
+    hg_sb_init(&sb, s_endpoint, sizeof(s_endpoint));
+    hg_sb_put_escaped(&sb, topic, topic_len, MQTT_FIELD_BYTES);
 
-    sb_init(&sb, s_payload, sizeof(s_payload));
-    sb_puts(&sb, "qos=");
-    sb_putu(&sb, qos);
-    sb_puts(&sb, "&retain=");
-    sb_putu(&sb, retain ? 1U : 0U);
-    sb_puts(&sb, "&len=");
-    sb_putu(&sb, (unsigned)c.left);
-    sb_puts(&sb, "&data=");
-    sb_put_escaped(&sb, c.p, c.left, MQTT_SAMPLE_BYTES);
+    hg_sb_init(&sb, s_payload, sizeof(s_payload));
+    hg_sb_puts(&sb, "qos=");
+    hg_sb_putu(&sb, qos);
+    hg_sb_puts(&sb, "&retain=");
+    hg_sb_putu(&sb, retain ? 1U : 0U);
+    hg_sb_puts(&sb, "&len=");
+    hg_sb_putu(&sb, (unsigned)c.left);
+    hg_sb_puts(&sb, "&data=");
+    hg_sb_put_escaped(&sb, c.p, c.left, HONEYGUARD_PAYLOAD_SAMPLE_BYTES);
 
     emit(s, s_endpoint, "PUBLISH", s_payload);
 
@@ -716,7 +533,7 @@ static step_t handle_subscription(mqtt_session_t *s, uint8_t flags, cur_t c,
     uint8_t reply[4 + MQTT_MAX_FILTERS];
     uint16_t packet_id = 0;
     unsigned count = 0;
-    sb_t endpoint, list;
+    hg_sb_t endpoint, list;
 
     if (flags != 0x02 || !rd_u16(&c, &packet_id) || packet_id == 0 ||
         c.left == 0) {
@@ -724,9 +541,9 @@ static step_t handle_subscription(mqtt_session_t *s, uint8_t flags, cur_t c,
         return STEP_CLOSE;
     }
 
-    sb_init(&endpoint, s_endpoint, sizeof(s_endpoint));
-    sb_init(&list, s_payload, sizeof(s_payload));
-    sb_puts(&list, "filters=");
+    hg_sb_init(&endpoint, s_endpoint, sizeof(s_endpoint));
+    hg_sb_init(&list, s_payload, sizeof(s_payload));
+    hg_sb_puts(&list, "filters=");
 
     while (c.left > 0) {
         const uint8_t *filter = NULL;
@@ -753,11 +570,11 @@ static step_t handle_subscription(mqtt_session_t *s, uint8_t flags, cur_t c,
         }
 
         if (count == 0) {
-            sb_put_escaped(&endpoint, filter, filter_len, MQTT_FIELD_BYTES);
+            hg_sb_put_escaped(&endpoint, filter, filter_len, MQTT_FIELD_BYTES);
         } else {
-            sb_putc(&list, ',');
+            hg_sb_putc(&list, ',');
         }
-        sb_put_escaped(&list, filter, filter_len, MQTT_FIELD_BYTES);
+        hg_sb_put_escaped(&list, filter, filter_len, MQTT_FIELD_BYTES);
 
         count++;
     }
@@ -776,7 +593,7 @@ static step_t handle_subscription(mqtt_session_t *s, uint8_t flags, cur_t c,
     reply[2] = (uint8_t)(packet_id >> 8);
     reply[3] = (uint8_t)(packet_id & 0xff);
 
-    if (!send_all(s, reply, reply_len)) {
+    if (!mqtt_send(s, reply, reply_len)) {
         return STEP_CLOSE;
     }
 
@@ -817,7 +634,7 @@ static step_t handle_packet(mqtt_session_t *s, uint8_t header, cur_t c)
             0x70, 0x02, (uint8_t)(packet_id >> 8), (uint8_t)(packet_id & 0xff)
         };
 
-        return send_all(s, comp, sizeof(comp)) ? STEP_CONTINUE : STEP_CLOSE;
+        return mqtt_send(s, comp, sizeof(comp)) ? STEP_CONTINUE : STEP_CLOSE;
     }
 
     case 8:
@@ -834,12 +651,14 @@ static step_t handle_packet(mqtt_session_t *s, uint8_t header, cur_t c)
             return STEP_CLOSE;
         }
 
-        return send_all(s, pong, sizeof(pong)) ? STEP_CONTINUE : STEP_CLOSE;
+        return mqtt_send(s, pong, sizeof(pong)) ? STEP_CONTINUE : STEP_CLOSE;
     }
 
     case 14:    /* DISCONNECT */
         if (flags != 0 || c.left != 0) {
             emit_violation(s, "disconnect", type);
+        } else {
+            s->close_reason = "client_disconnect";
         }
         return STEP_CLOSE;
 
@@ -856,6 +675,17 @@ static step_t handle_packet(mqtt_session_t *s, uint8_t header, cur_t c)
 
 /* --------------------------------------------------------------- session */
 
+static void note_io_end(mqtt_session_t *s, hg_io_t io)
+{
+    if (io == HG_IO_CLOSED) {
+        s->close_reason = "peer_closed";
+    } else if ((uint32_t)(hg_now_ms() - s->start_ms) >= MQTT_SESSION_MS) {
+        s->close_reason = "session_limit";
+    } else {
+        s->close_reason = "idle_timeout";
+    }
+}
+
 static void serve_client(mqtt_session_t *s)
 {
     /*
@@ -864,7 +694,7 @@ static void serve_client(mqtt_session_t *s)
      */
     uint8_t probe[48];
 
-    set_timeout(s->fd, SO_RCVTIMEO, MQTT_FIRST_BYTE_MS);
+    hg_set_timeout(s->fd, SO_RCVTIMEO, MQTT_FIRST_BYTE_MS);
 
     int n = (int)recv(s->fd, probe, sizeof(probe), MSG_PEEK);
 
@@ -874,11 +704,11 @@ static void serve_client(mqtt_session_t *s)
     }
 
     if ((probe[0] >> 4) != 1) {
-        sb_t sb;
+        hg_sb_t sb;
 
-        sb_init(&sb, s_payload, sizeof(s_payload));
-        sb_puts(&sb, "reason=not_mqtt&data=");
-        sb_put_escaped(&sb, probe, (size_t)n, sizeof(probe));
+        hg_sb_init(&sb, s_payload, sizeof(s_payload));
+        hg_sb_puts(&sb, "reason=not_mqtt&data=");
+        hg_sb_put_escaped(&sb, probe, (size_t)n, sizeof(probe));
         emit(s, "mqtt/violation", "MALFORMED", s_payload);
         return;
     }
@@ -888,15 +718,19 @@ static void serve_client(mqtt_session_t *s)
         uint32_t remaining = 0;
         uint32_t shift = 0;
         bool length_ok = false;
+        hg_io_t io = mqtt_recv(s, &header, 1, s->idle_ms);
 
-        if (!recv_exact(s, &header, 1, s->idle_ms)) {
-            return;     /* idle timeout, session deadline or peer closed */
+        if (io != HG_IO_OK) {
+            note_io_end(s, io);
+            return;
         }
 
         for (int i = 0; i < 4; i++) {
             uint8_t byte;
 
-            if (!recv_exact(s, &byte, 1, MQTT_FIRST_BYTE_MS)) {
+            io = mqtt_recv(s, &byte, 1, MQTT_FIRST_BYTE_MS);
+            if (io != HG_IO_OK) {
+                note_io_end(s, io);
                 return;
             }
 
@@ -915,22 +749,25 @@ static void serve_client(mqtt_session_t *s)
         }
 
         if (remaining > MQTT_MAX_PACKET) {
-            sb_t sb;
+            hg_sb_t sb;
 
-            sb_init(&sb, s_payload, sizeof(s_payload));
-            sb_puts(&sb, "reason=oversized_packet&packet_type=");
-            sb_putu(&sb, header >> 4);
-            sb_puts(&sb, "&declared_len=");
-            sb_putu(&sb, (unsigned)remaining);
+            hg_sb_init(&sb, s_payload, sizeof(s_payload));
+            hg_sb_puts(&sb, "reason=oversized_packet&packet_type=");
+            hg_sb_putu(&sb, header >> 4);
+            hg_sb_puts(&sb, "&declared_len=");
+            hg_sb_putu(&sb, (unsigned)remaining);
+            s->close_reason = "protocol_violation";
             emit(s, "mqtt/violation", "MALFORMED", s_payload);
             return;
         }
 
         if (remaining > 0 &&
-            !recv_exact(s, s_packet, remaining, MQTT_FIRST_BYTE_MS)) {
+            mqtt_recv(s, s_packet, remaining, MQTT_FIRST_BYTE_MS) != HG_IO_OK) {
             emit_violation(s, "truncated_packet", header >> 4);
             return;
         }
+
+        s->packets++;
 
         cur_t c = { s_packet, remaining };
 
@@ -940,13 +777,34 @@ static void serve_client(mqtt_session_t *s)
     }
 }
 
+/* One summary per accepted session: why it ended and how much it did. */
+static void report_disconnect(mqtt_session_t *s)
+{
+    hg_sb_t sb;
+
+    hg_sb_init(&sb, s_payload, sizeof(s_payload));
+    hg_sb_puts(&sb, "reason=");
+    hg_sb_puts(&sb, s->close_reason != NULL ? s->close_reason : "closed");
+    hg_sb_puts(&sb, "&packets=");
+    hg_sb_putu(&sb, s->packets);
+    hg_sb_puts(&sb, "&duration_ms=");
+    hg_sb_putu(&sb, (unsigned)(hg_now_ms() - s->start_ms));
+
+    ESP_LOGI(TAG, "DISCONNECT %s: %s", s->ip, s_payload);
+    honeyguard_report_event(s->ip, "MQTT", "mqtt", "mqtt/disconnect",
+                            "DISCONNECT", s_payload);
+}
+
 static void mqtt_task(void *arg)
 {
     int listen_fd = (int)(intptr_t)arg;
 
     for (;;) {
-        struct sockaddr_in peer = {0};
+        struct sockaddr_in peer;
         socklen_t peer_len = sizeof(peer);
+
+        memset(&peer, 0, sizeof(peer));
+
         int fd = accept(listen_fd, (struct sockaddr *)&peer, &peer_len);
 
         if (fd < 0) {
@@ -957,18 +815,18 @@ static void mqtt_task(void *arg)
 
         mqtt_session_t session = {
             .fd = fd,
-            .start_ms = now_ms(),
+            .start_ms = hg_now_ms(),
             .idle_ms = MQTT_IDLE_MS,
         };
 
-        if (inet_ntop(AF_INET, &peer.sin_addr, session.ip,
-                      sizeof(session.ip)) == NULL) {
-            strcpy(session.ip, "0.0.0.0");
-        }
-
+        hg_peer_ip(&peer, session.ip, sizeof(session.ip));
         ESP_LOGI(TAG, "Connection from %s", session.ip);
 
         serve_client(&session);
+
+        if (session.connected) {
+            report_disconnect(&session);
+        }
 
         shutdown(fd, SHUT_RDWR);
         close(fd);
@@ -977,28 +835,11 @@ static void mqtt_task(void *arg)
 
 esp_err_t mqtt_honeypot_start(void)
 {
-    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    int fd = hg_listen_tcp(MQTT_HONEYPOT_PORT, MQTT_LISTEN_BACKLOG);
 
     if (fd < 0) {
-        ESP_LOGE(TAG, "socket failed: errno %d", errno);
-        return ESP_FAIL;
-    }
-
-    int yes = 1;
-
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
-
-    struct sockaddr_in addr = {0};
-
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons(MQTT_HONEYPOT_PORT);
-
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
-        listen(fd, MQTT_LISTEN_BACKLOG) != 0) {
-        ESP_LOGE(TAG, "bind/listen on %d failed: errno %d",
+        ESP_LOGE(TAG, "listen on %d failed: errno %d",
                  MQTT_HONEYPOT_PORT, errno);
-        close(fd);
         return ESP_FAIL;
     }
 

@@ -1,5 +1,12 @@
 idf_component_register(
-    SRCS "honeyguard_main.c" "mqtt_honeypot.c"
+    SRCS
+        "honeyguard_main.c"
+        "honeyguard_report.c"
+        "backend_client.c"
+        "hg_util.c"
+        "http_detect.c"
+        "telnet_honeypot.c"
+        "mqtt_honeypot.c"
     INCLUDE_DIRS "."
     REQUIRES
         esp_wifi
@@ -8,5 +15,6 @@ idf_component_register(
         nvs_flash
         esp_http_server
         esp_http_client
-        espressif__cjson
+        esp_hw_support
+        lwip
 )
