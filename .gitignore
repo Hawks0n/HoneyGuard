@@ -1,0 +1,40 @@
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+
+# ESP-IDF generated files
+build/
+managed_components/
+sdkconfig.old
+
+# Hardware flash backups
+esp32_flash_backup.bin
+esp32_flash_backup/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# VS Code local settings
+.vscode/
+# Local ESP32 Wi-Fi credentials
+esp32/firmware/main/wifi_config.h
