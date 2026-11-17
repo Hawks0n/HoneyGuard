@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "honeyguard_main.c"
+    SRCS "honeyguard_main.c" "mqtt_honeypot.c"
     INCLUDE_DIRS "."
     REQUIRES
         esp_wifi

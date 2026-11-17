@@ -21,6 +21,8 @@
 #include "freertos/event_groups.h"
 
 #include "wifi_config.h"
+#include "honeyguard_report.h"
+#include "mqtt_honeypot.h"
 
 #define WIFI_SCAN_MAX_RESULTS 10
 #define WIFI_CONNECT_TIMEOUT_MS 30000
@@ -245,8 +247,14 @@ static bool get_client_ip(httpd_req_t *req, char *out, size_t out_size)
     return true;
 }
 
-static void report_attack(
+/*
+ * Shared by every honeypot service (see honeyguard_report.h).
+ * The JSON field names are the backend /attacks contract; do not rename.
+ */
+void honeyguard_report_event(
     const char *source_ip,
+    const char *protocol,
+    const char *service,
     const char *endpoint,
     const char *method,
     const char *payload)
@@ -260,10 +268,16 @@ static void report_attack(
 
     cJSON_AddStringToObject(root, "node_id", HONEYGUARD_NODE_ID);
     cJSON_AddStringToObject(root, "source_ip", source_ip);
-    cJSON_AddStringToObject(root, "protocol", "HTTP");
-    cJSON_AddStringToObject(root, "service", "http");
-    cJSON_AddStringToObject(root, "endpoint", endpoint);
-    cJSON_AddStringToObject(root, "method", method);
+    cJSON_AddStringToObject(root, "protocol", protocol);
+    cJSON_AddStringToObject(root, "service", service);
+
+    if (endpoint != NULL) {
+        cJSON_AddStringToObject(root, "endpoint", endpoint);
+    }
+
+    if (method != NULL) {
+        cJSON_AddStringToObject(root, "method", method);
+    }
 
     if (payload != NULL && payload[0] != '\0') {
         cJSON_AddStringToObject(root, "payload", payload);
@@ -317,6 +331,17 @@ static void report_attack(
 
     esp_http_client_cleanup(client);
     cJSON_free(json);
+}
+
+/* HTTP events keep the exact fields they were sent with before. */
+static void report_attack(
+    const char *source_ip,
+    const char *endpoint,
+    const char *method,
+    const char *payload)
+{
+    honeyguard_report_event(
+        source_ip, "HTTP", "http", endpoint, method, payload);
 }
 
 /* Lightweight HTTP honeypot handler with suspicious-request reporting. */
@@ -559,6 +584,11 @@ void app_main(void)
     if (start_http_server() == NULL) {
         ESP_LOGE(TAG, "HTTP server initialization failed");
         return;
+    }
+
+    /* MQTT is an additional service; HTTP keeps running if it fails. */
+    if (mqtt_honeypot_start() != ESP_OK) {
+        ESP_LOGE(TAG, "MQTT honeypot initialization failed");
     }
 
     ESP_LOGI(TAG, "HONEYGUARD is ready");
