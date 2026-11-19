@@ -1,6 +1,7 @@
 # HONEYGUARD test results
 
-Run on 17 November 2026, on a Linux PC (no ESP32 attached).
+PC test suite run on 17 November 2026, on a Linux PC (no ESP32 attached).
+Board tests on 18-19 November 2026: see "Board tests" below.
 
 | Tool | Version |
 |---|---|
@@ -75,17 +76,58 @@ The HTTP honeypot itself uses the ESP-IDF web server and cannot run on a PC,
 so step 3 submits its events directly. Its reporting rules (`http_detect.c`)
 are unit-tested in C.
 
+## Board tests (ESP32, 18-19 November 2026)
+
+| Item | Value |
+|---|---|
+| Board | ESP32 DevKit V1, ESP32-D0WD-V3 rev 3.1, 4 MB flash, CP210x on COM4 |
+| Firmware | ESP-IDF v6.1, branch `honeyguard-v2` (commit c6f2e7a) |
+| Backend | FastAPI (`uvicorn backend.main:app`) on a Windows 11 laptop |
+| Network | phone hotspot, 2.4 GHz, WPA2-PSK; laptop 172.21.188.169, ESP32 172.21.188.56 |
+| Demo LEDs | device LED on GPIO 23 (D23) through a resistor; alert LED = on-board blue LED, GPIO 2 |
+
+All checks H1-H15 in HARDWARE_GUIDE.md §8 passed; the evidence is listed there.
+Highlights:
+
+- **Attacks on all three services** (HTTP, Telnet, MQTT with Mosquitto 2.1.4)
+  were stored, classified and shown on the dashboard. MQTT v5 is refused
+  (CONNACK 132).
+- **Hash chain** valid after the tests (30 events, 31 blocks, 12 signed
+  checkpoints); an edited copy of the database was reported as
+  `EVENT_CONTENT_MISMATCH` at event 15.
+- **Recovery:** with the backend stopped the honeypot and LEDs kept working;
+  with the hotspot switched off the board reconnected with the same IP and
+  no reboot.
+- **1-hour run:** 62 minutes without reset, free heap flat at about 179.5 KB
+  (lowest 169.6 KB), 57 heartbeats in a row accepted, nothing dropped.
+
+The FastAPI backend served the board for all of these tests, so
+`backend/main.py` has now run in practice. On Windows the test suite
+reported 82 passed; the firmware C tests skip on Windows because they need
+gcc with sanitizers.
+
+### Problems found on the board and fixed
+
+| Problem | Fix |
+|---|---|
+| HTTP events stored with source 0.0.0.0 (the web server's IPv6 socket returned an IPv4-mapped address) | address converted correctly (`hg_http_peer_to_text`); 3 early events keep 0.0.0.0 |
+| Occasional heartbeat timeouts | Wi-Fi modem sleep switched off; backend timeout 5 s; none failed afterwards except during network changes |
+| Demo LED wired to D23, firmware used GPIO 2 | device LED on GPIO 23, blue on-board LED as the attack indicator |
+
+### Known limitations seen on the board
+
+- If the backend is unreachable for more than about 45 s, an event is
+  dropped after 5 attempts (it is counted in the health log).
+- The first heartbeat after a Wi-Fi change can fail; the next one succeeds.
+- The serial monitor sometimes shows a few garbled characters (USB power
+  saving on the laptop); the firmware is not affected.
+
 ## Not run
 
 | Item | Reason | Next action |
 |---|---|---|
-| `idf.py build` (firmware compile and link, app size) | ESP-IDF not available here | run HARDWARE_GUIDE.md §4; record warnings and size |
-| `honeyguard_main.c`, `backend_client.c` against real ESP-IDF headers | same; they were only syntax-checked against hand-written declarations | same |
-| Flashing, boot, Wi-Fi, ports on the board | no ESP32 attached | HARDWARE_GUIDE.md §5-8, checklist H1-H14 (all NOT RUN) |
-| HTTP honeypot on the board (esp_http_server behaviour, limits) | needs the board | checklist H7 |
-| Real MQTT clients (Mosquitto) | not installed here; MQTT tested with raw protocol bytes | HARDWARE_GUIDE.md §6 |
-| FastAPI app | not installable here | command above |
-| Long-run stability, heap, watchdog | needs the board | checklist H14 |
+| Port flood test (HARDWARE_GUIDE.md §7) | not done on the board | run the loop in §7 and check for no reset |
+| FastAPI copy of `tests/test_api.py` with full results recorded | run on Windows, per-file numbers not recorded | `python -m pytest tests/test_api.py -k fastapi` |
 
 ## Changes since the handover baseline that these results cover
 

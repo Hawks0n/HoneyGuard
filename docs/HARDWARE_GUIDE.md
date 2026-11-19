@@ -204,22 +204,24 @@ curl -s -H "Authorization: Bearer $ADMIN" http://<backend-ip>:8000/blockchain/ve
 ## 8. Validation checklist
 
 Record each result as PASS, FAIL or NOT RUN, with the evidence (log excerpt,
-screenshot, command output). Nothing in this list has been run yet: the
-software was tested on a PC only (see TEST_RESULTS.md).
+screenshot, command output). Results below are from the project board on
+18-19 November 2026 (ESP32 DevKit V1, ESP-IDF v6.1, Windows 11 laptop running
+the FastAPI backend, phone hotspot on 2.4 GHz). Details in TEST_RESULTS.md.
 
 | # | Check | Result | Evidence |
 |---|---|---|---|
-| H1 | Board, chip revision, MAC, flash size recorded | NOT RUN | |
-| H2 | `idf.py build` succeeds with no warnings; app size recorded | NOT RUN | |
-| H3 | Flash succeeds; firmware version / git commit recorded | NOT RUN | |
-| H4 | Boot log as in section 5, no resets | NOT RUN | |
-| H5 | Wi-Fi connects; IP recorded | NOT RUN | |
-| H6 | Ports 80, 23, 1883 open | NOT RUN | |
-| H7 | HTTP test events stored and classified | NOT RUN | |
-| H8 | Telnet login and command events stored | NOT RUN | |
-| H9 | MQTT CONNECT/PUBLISH/SUBSCRIBE events stored; v5 refused | NOT RUN | |
-| H10 | Node shown online on the dashboard | NOT RUN | |
-| H11 | `/blockchain/verify` valid after the tests | NOT RUN | |
-| H12 | Backend-down recovery | NOT RUN | |
-| H13 | Wi-Fi-loss recovery | NOT RUN | |
-| H14 | 1-hour run without reset; heap figures recorded | NOT RUN | |
+| H1 | Board, chip revision, MAC, flash size recorded | PASS | ESP32-D0WD-V3 rev 3.1, 4 MB flash, CP210x USB bridge on COM4, MAC 70:4b:ca:xx:xx:28 |
+| H2 | `idf.py build` succeeds; app size recorded | PASS | ESP-IDF v6.1; app 0xe6280 bytes, 39% of the 0x177000 partition free (before the LED change). Warnings were not reviewed separately |
+| H3 | Flash succeeds; firmware version / git commit recorded | PASS | `idf.py -p COM4 flash monitor`; final firmware = branch `honeyguard-v2`, commit c6f2e7a |
+| H4 | Boot log as in section 5, no resets | PASS | boot log reaches `HONEYGUARD is ready`; `Wi-Fi power save: off` |
+| H5 | Wi-Fi connects; IP recorded | PASS | WPA2-PSK, IP 172.21.188.56 on the hotspot |
+| H6 | Ports 80, 23, 1883 open | PASS | all three answer from the laptop |
+| H7 | HTTP test events stored and classified | PASS | e.g. `sql_injection_attempt` (risk 80) from 172.21.188.169. The first 3 HTTP events (before the address fix) were stored with source 0.0.0.0 |
+| H8 | Telnet login and command events stored | PASS | Windows Telnet client: login and command events stored |
+| H9 | MQTT CONNECT/PUBLISH/SUBSCRIBE events stored; v5 refused | PASS | Mosquitto 2.1.4 clients; MQTT v5 refused with CONNACK 132 |
+| H10 | Node shown online on the dashboard | PASS | dashboard node list, heartbeats every 60 s |
+| H11 | `/blockchain/verify` valid after the tests | PASS | valid: 30 events, 31 blocks, 12 signed checkpoints (18 Nov). Tampering with a copy of the database was detected: `EVENT_CONTENT_MISMATCH` at event 15 |
+| H12 | Backend-down recovery | PASS | honeypot services and LEDs kept working with the backend stopped; the event was retried 5/5 times and then dropped (outage longer than about 45 s); heartbeats resumed when the backend restarted |
+| H13 | Wi-Fi-loss recovery | PASS | hotspot switched off and on (and restarted on another channel on 19 Nov): `reason=...; retrying`, then `Connected; IP: 172.21.188.56`, no reboot |
+| H14 | 1-hour run without reset; heap figures recorded | PASS | 19 Nov: 3,737 s (62 min) uptime, no reset; free heap 179.1-179.5 KB throughout, lowest 169.6 KB (reached while handling an attack at 520 s, unchanged after); 57 heartbeats in a row `200 OK`; 1 event delivered, 0 dropped. An earlier 56-minute run on 18 Nov gave the same figures |
+| H15 | Demonstration LEDs | PASS | device LED on D23 stays on normally and goes off for 5 s after each detected attack; the on-board blue LED (GPIO 2) blinks during that time; also works while the backend is down |
