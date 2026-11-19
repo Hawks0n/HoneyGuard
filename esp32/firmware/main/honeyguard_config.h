@@ -85,6 +85,11 @@
 #ifndef HONEYGUARD_REPORT_BACKOFF_MS
 #define HONEYGUARD_REPORT_BACKOFF_MS 1000
 #endif
+/* Wait after Wi-Fi (re)connects before the first heartbeat. */
+#ifndef HONEYGUARD_NET_SETTLE_MS
+#define HONEYGUARD_NET_SETTLE_MS 2000
+#endif
+
 #ifndef HONEYGUARD_HEARTBEAT_MS
 #define HONEYGUARD_HEARTBEAT_MS 60000
 #endif

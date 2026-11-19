@@ -12,6 +12,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 #include <unistd.h>
 #include <arpa/inet.h>
@@ -74,6 +75,23 @@ void hg_platform_event_seen(void)
 {
 }
 
+/* HG_NETWORK_UP_AFTER_MS simulates Wi-Fi that connects only after a delay. */
+static struct timespec s_started;
+
+bool hg_platform_network_up(void)
+{
+    const char *after = getenv("HG_NETWORK_UP_AFTER_MS");
+    struct timespec now;
+
+    if (after == NULL) {
+        return true;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    long elapsed_ms = (now.tv_sec - s_started.tv_sec) * 1000L +
+                      (now.tv_nsec - s_started.tv_nsec) / 1000000L;
+    return elapsed_ms >= strtol(after, NULL, 10);
+}
+
 void hg_platform_heap(uint32_t *free_bytes, uint32_t *min_free_bytes)
 {
     *free_bytes = 0;
@@ -90,6 +108,7 @@ int main(void)
 {
     /* lwIP has no SIGPIPE; writing to a closed socket just fails. */
     signal(SIGPIPE, SIG_IGN);
+    clock_gettime(CLOCK_MONOTONIC, &s_started);
     if (honeyguard_report_start() != 0) return 1;
     honeyguard_report_set_ip("127.0.0.1");
     if (telnet_honeypot_start() != ESP_OK) return 1;

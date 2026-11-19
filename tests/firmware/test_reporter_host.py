@@ -180,3 +180,30 @@ def test_retry_after_lost_response_does_not_duplicate(build, tmp_path):
         pot.stop()
         server.shutdown()
         server.server_close()
+
+
+def test_events_wait_for_wifi_and_heartbeat_follows_connect(build, tmp_path):
+    settings = Settings(db_path=str(tmp_path / "wifi.db"), checkpoint_every=0)
+    base, stop = start_server("lite", settings)
+    port = base.rsplit(":", 1)[1]
+    pot = Honeypot(build("e2e"), env={"HG_BACKEND_PORT": port,
+                                      "HG_NETWORK_UP_AFTER_MS": "3000"})
+    svc = HoneyguardService(settings)
+    try:
+        # Wi-Fi not up yet: the event waits, no delivery attempt is used up
+        # and no heartbeat is sent (so none can fail).
+        mqtt_session("before-wifi")
+        time.sleep(1.5)
+        assert svc.list_events(EventQuery())["total"] == 0
+        assert any("heartbeat waiting for Wi-Fi" in l for l in pot.stderr)
+        assert svc.nodes() == []
+
+        # Wi-Fi comes up: queued events go out, then the first heartbeat.
+        assert wait_for(lambda: svc.list_events(EventQuery())["total"] == 2, 10)
+        assert wait_for(lambda: len(svc.nodes()) == 1, 6)
+        assert not any("not delivered (attempt" in l for l in pot.stderr)
+        assert not any("heartbeat not accepted" in l for l in pot.stderr)
+        assert pot.sanitizer_findings() == []
+    finally:
+        pot.stop()
+        stop()

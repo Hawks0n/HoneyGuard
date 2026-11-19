@@ -103,6 +103,13 @@ static void wifi_event_handler(
     }
 }
 
+/* Used by the event reporter: true while Wi-Fi is connected with an IP. */
+bool hg_platform_network_up(void)
+{
+    return wifi_event_group != NULL &&
+           (xEventGroupGetBits(wifi_event_group) & WIFI_CONNECTED_BIT) != 0;
+}
+
 /* Scan nearby access points before initiating connection. */
 static void scan_wifi_networks(void)
 {

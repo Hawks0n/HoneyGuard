@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Create the queue and start the delivery task. Call once at startup.
@@ -53,6 +54,9 @@ uint32_t hg_platform_random32(void);
 
 /* Called once for every event a service detects (drives the status LED). */
 void hg_platform_event_seen(void);
+
+/* True while Wi-Fi is connected and has an IP address. */
+bool hg_platform_network_up(void);
 
 /* Free and lowest-ever free heap in bytes (0 where unknown). */
 void hg_platform_heap(uint32_t *free_bytes, uint32_t *min_free_bytes);

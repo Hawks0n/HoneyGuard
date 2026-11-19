@@ -319,23 +319,47 @@ static void deliver(const hg_event_t *e)
 
 static void report_task(void *arg)
 {
-    uint32_t last_beat = hg_now_ms() - HONEYGUARD_HEARTBEAT_MS;
+    /* Heartbeats (and the health line) are due at next_beat. Times are
+     * compared as a signed difference so the millisecond counter can wrap. */
+    uint32_t next_beat = hg_now_ms();
+    bool was_up = false;
 
     (void)arg;
 
     for (;;) {
-        if (xQueueReceive(s_queue, &s_sending, pdMS_TO_TICKS(1000)) == pdTRUE) {
-            deliver(&s_sending);
+        bool up = hg_platform_network_up();
+
+        if (up && !was_up) {
+            /* Wi-Fi has just (re)connected: send a heartbeat shortly, so the
+             * dashboard shows the node online again without waiting a full
+             * interval, but after a short settle time so it does not fail. */
+            next_beat = hg_now_ms() + HONEYGUARD_NET_SETTLE_MS;
+        }
+        was_up = up;
+
+        if (up) {
+            if (xQueueReceive(s_queue, &s_sending, pdMS_TO_TICKS(1000)) == pdTRUE) {
+                deliver(&s_sending);
+            }
+        } else {
+            /* No Wi-Fi: events wait in the queue instead of using up their
+             * delivery attempts. */
+            vTaskDelay(pdMS_TO_TICKS(1000));
         }
 
-        if ((uint32_t)(hg_now_ms() - last_beat) >= HONEYGUARD_HEARTBEAT_MS) {
-            last_beat = hg_now_ms();
-            build_heartbeat_json();
+        if ((int32_t)(hg_now_ms() - next_beat) >= 0) {
+            next_beat = hg_now_ms() + HONEYGUARD_HEARTBEAT_MS;
 
-            int status = hg_backend_post("/nodes/heartbeat", s_json);
+            if (up) {
+                build_heartbeat_json();
 
-            if (status < 200 || status >= 300) {
-                ESP_LOGW(TAG, "heartbeat not accepted (result %d)", status);
+                int status = hg_backend_post("/nodes/heartbeat", s_json);
+
+                if (status < 200 || status >= 300) {
+                    ESP_LOGW(TAG, "heartbeat not accepted (result %d)", status);
+                }
+            } else {
+                ESP_LOGI(TAG, "heartbeat waiting for Wi-Fi");
             }
 
             uint32_t heap_free = 0, heap_min = 0;
