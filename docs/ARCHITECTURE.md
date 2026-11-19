@@ -51,6 +51,7 @@ place in the chain.
 | `telnet_honeypot.c` | Telnet decoy |
 | `mqtt_honeypot.c` | MQTT decoy |
 | `hg_util.c` | Bounded string builder, escaping, socket helpers with deadlines |
+| `status_led.c` | Demo LEDs: device LED (D23) on normally, off until 5 s after the last detected event; alert LED (D2) blinks during that time |
 
 All three services share one rule: received bytes are copied (bounded),
 escaped to printable ASCII (`\xNN` for anything else) and reported. Nothing
@@ -81,7 +82,7 @@ also has deadlines:
 The reporter queue holds 12 events (about 12 KB). Each service may queue at
 most 30 events per minute; per session Telnet reports at most 10 and MQTT 8
 plus one disconnect summary. When the backend is unreachable an event is
-retried 5 times (1, 2, 4, 8 s backoff, 3 s timeout each) and then dropped;
+retried 5 times (1, 2, 4, 8 s backoff, 5 s timeout each) and then dropped;
 the queue fills and further events are counted as dropped. Services never wait
 on the network, so a dead backend cannot stall them. Drop counters go to the
 backend in every heartbeat and appear in the serial log with heap figures.

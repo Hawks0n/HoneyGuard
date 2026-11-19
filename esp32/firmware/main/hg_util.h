@@ -2,10 +2,15 @@
  * also built on a PC for the host tests. */
 #pragma once
 
+#ifdef ESP_PLATFORM
+#include "lwip/sockets.h"
+#else
+#include <netinet/in.h>
+#endif
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <netinet/in.h>
 
 uint32_t hg_now_ms(void);
 

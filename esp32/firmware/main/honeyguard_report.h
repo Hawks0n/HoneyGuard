@@ -51,5 +51,8 @@ int hg_backend_post(const char *path, const char *json);
 /* 32 random bits, used to make event ids unique across reboots. */
 uint32_t hg_platform_random32(void);
 
+/* Called once for every event a service detects (drives the status LED). */
+void hg_platform_event_seen(void);
+
 /* Free and lowest-ever free heap in bytes (0 where unknown). */
 void hg_platform_heap(uint32_t *free_bytes, uint32_t *min_free_bytes);

@@ -19,3 +19,15 @@ bool hg_http_is_suspicious(const char *path, const char *payload,
  * needs it to classify the request.
  */
 void hg_http_redact_passwords(char *payload);
+
+struct sockaddr;
+
+/*
+ * Write a peer address as text. esp_http_server listens on an IPv6 socket,
+ * so IPv4 clients arrive as IPv4-mapped IPv6 (::ffff:a.b.c.d); those are
+ * written in plain IPv4 form. Other IPv6 addresses are written in full, so
+ * out should hold at least 46 bytes. On failure writes "0.0.0.0" and
+ * returns false.
+ */
+bool hg_http_peer_to_text(const struct sockaddr *peer, char *out,
+                          size_t out_size);

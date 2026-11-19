@@ -29,3 +29,13 @@
 /* #define HONEYGUARD_HTTP_REPORT_ALL       0                      */
 /* 1 = second Telnet login "succeeds" into a decoy prompt.                */
 /* #define HONEYGUARD_TELNET_FAKE_SHELL     1                      */
+/* 1 = keep Wi-Fi modem sleep: less power, slower and less reliable.      */
+/* #define HONEYGUARD_WIFI_POWER_SAVE       0                      */
+/* Device LED (on normally, off during an attack); -1 = none.           */
+/* #define HONEYGUARD_DEVICE_LED_GPIO       23                     */
+/* Alert LED (blinks during an attack): 2 = DevKit V1 blue LED.           */
+/* #define HONEYGUARD_ALERT_LED_GPIO        2                      */
+/* How long after the last event the attack state lasts (ms).            */
+/* #define HONEYGUARD_ALERT_HOLD_MS         5000                   */
+/* Milliseconds to connect to the backend and receive its answer.        */
+/* #define HONEYGUARD_BACKEND_TIMEOUT_MS    5000                   */

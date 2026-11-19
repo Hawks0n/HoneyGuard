@@ -1,6 +1,9 @@
 #include <ctype.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 #include "http_detect.h"
 
@@ -204,4 +207,44 @@ void hg_http_redact_passwords(char *payload)
             break;
         }
     }
+}
+
+bool hg_http_peer_to_text(const struct sockaddr *peer, char *out,
+                          size_t out_size)
+{
+    static const unsigned char v4_mapped_prefix[12] = {
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff
+    };
+    const char *text = NULL;
+    socklen_t cap;
+
+    if (out == NULL || out_size == 0) {
+        return false;
+    }
+
+    /* 64 bytes is more than any address text (IPv6 needs 46). */
+    cap = (socklen_t)(out_size < 64 ? out_size : 64);
+
+    if (peer != NULL && peer->sa_family == AF_INET) {
+        const struct sockaddr_in *v4 = (const struct sockaddr_in *)peer;
+
+        text = inet_ntop(AF_INET, &v4->sin_addr, out, cap);
+    } else if (peer != NULL && peer->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)peer;
+        const unsigned char *bytes = v6->sin6_addr.s6_addr;
+
+        if (memcmp(bytes, v4_mapped_prefix, sizeof(v4_mapped_prefix)) == 0) {
+            text = inet_ntop(AF_INET, bytes + 12, out, cap);
+        } else {
+            text = inet_ntop(AF_INET6, &v6->sin6_addr, out, cap);
+        }
+    }
+
+    if (text == NULL) {
+        strncpy(out, "0.0.0.0", out_size - 1);
+        out[out_size - 1] = '\0';
+        return false;
+    }
+
+    return true;
 }

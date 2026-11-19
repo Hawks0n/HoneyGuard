@@ -27,6 +27,7 @@
 #include "honeyguard_report.h"
 #include "http_detect.h"
 #include "mqtt_honeypot.h"
+#include "status_led.h"
 #include "telnet_honeypot.h"
 
 #define WIFI_SCAN_MAX_RESULTS 10
@@ -177,11 +178,18 @@ static const char *request_method_name(httpd_method_t method)
     }
 }
 
+/*
+ * The HTTP server's socket is IPv6, so getpeername() returns a
+ * sockaddr_in6 even for IPv4 clients. Reading it as a sockaddr_in gave
+ * "0.0.0.0" for every client (found on the board, 18 Nov 2026).
+ */
 static bool get_client_ip(httpd_req_t *req, char *out, size_t out_size)
 {
-    struct sockaddr_in peer = {0};
+    struct sockaddr_storage peer;
     socklen_t peer_len = sizeof(peer);
     int fd = httpd_req_to_sockfd(req);
+
+    memset(&peer, 0, sizeof(peer));
 
     if (fd < 0 ||
         getpeername(fd, (struct sockaddr *)&peer, &peer_len) != 0) {
@@ -189,12 +197,8 @@ static bool get_client_ip(httpd_req_t *req, char *out, size_t out_size)
         return false;
     }
 
-    if (inet_ntop(AF_INET, &peer.sin_addr, out, out_size) == NULL) {
-        strlcpy(out, "0.0.0.0", out_size);
-        return false;
-    }
-
-    return true;
+    return hg_http_peer_to_text((const struct sockaddr *)&peer, out,
+                                out_size);
 }
 
 /* The HTTP server runs handlers on one task, so this buffer is not shared. */
@@ -216,7 +220,7 @@ static esp_err_t honeypot_handler(httpd_req_t *req)
     char query[256] = {0};
     char body[MAX_CAPTURE_BODY + 1] = {0};
     char payload[513] = {0};
-    char source_ip[INET_ADDRSTRLEN] = "0.0.0.0";
+    char source_ip[INET6_ADDRSTRLEN] = "0.0.0.0";
 
     strlcpy(endpoint, req->uri, sizeof(endpoint));
 
@@ -424,6 +428,23 @@ static bool start_wifi(void)
 
     ESP_ERROR_CHECK(esp_wifi_start());
 
+#if !HONEYGUARD_WIFI_POWER_SAVE
+    /*
+     * A honeypot is a server, so keep the radio awake. With ESP-IDF's
+     * default modem sleep, packets to the board were delayed or lost often
+     * enough that several heartbeats an hour timed out on a phone hotspot
+     * (board test, 18 Nov 2026). The board is USB powered.
+     */
+    esp_err_t ps_err = esp_wifi_set_ps(WIFI_PS_NONE);
+
+    if (ps_err == ESP_OK) {
+        ESP_LOGI(TAG, "Wi-Fi power save: off");
+    } else {
+        ESP_LOGW(TAG, "Could not turn off Wi-Fi power save: %s",
+                 esp_err_to_name(ps_err));
+    }
+#endif
+
     /* Scan before calling esp_wifi_connect(). */
     scan_wifi_networks();
 
@@ -470,6 +491,9 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(ret);
+
+    /* First, so the device LED is on from the start. */
+    hg_led_init();
 
     ESP_LOGI(TAG, "Starting HONEYGUARD %s, node %s",
              HONEYGUARD_FW_VERSION, HONEYGUARD_NODE_ID);

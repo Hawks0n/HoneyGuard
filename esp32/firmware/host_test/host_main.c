@@ -70,6 +70,10 @@ int hg_backend_post(const char *path, const char *json)
     return status;
 }
 
+void hg_platform_event_seen(void)
+{
+}
+
 void hg_platform_heap(uint32_t *free_bytes, uint32_t *min_free_bytes)
 {
     *free_bytes = 0;

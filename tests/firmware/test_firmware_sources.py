@@ -37,14 +37,15 @@ def test_http_gate_and_redaction_unit_tests(tmp_path):
     ["-DHONEYGUARD_ENABLE_HTTP=0", "-DHONEYGUARD_ENABLE_TELNET=0",
      "-DHONEYGUARD_ENABLE_MQTT=0"],
     ["-DHONEYGUARD_CAPTURE_PASSWORDS=1", "-DHONEYGUARD_HTTP_REPORT_ALL=1",
-     "-DHONEYGUARD_TELNET_FAKE_SHELL=0", '-DHONEYGUARD_DEVICE_TOKEN="t"'],
+     "-DHONEYGUARD_TELNET_FAKE_SHELL=0", '-DHONEYGUARD_DEVICE_TOKEN="t"',
+     "-DHONEYGUARD_DEVICE_LED_GPIO=-1", "-DHONEYGUARD_ALERT_LED_GPIO=-1"],
 ])
 def test_esp_only_files_pass_syntax_and_type_check(defines):
     """Against hand-written API declarations, not the real ESP-IDF. This
     catches typos and type errors; it does not replace `idf.py build`."""
     for name in ("honeyguard_main.c", "backend_client.c", "telnet_honeypot.c",
                  "mqtt_honeypot.c", "honeyguard_report.c", "hg_util.c",
-                 "http_detect.c"):
+                 "http_detect.c", "status_led.c"):
         result = subprocess.run(
             ["gcc", "-std=gnu11", "-fsyntax-only", "-Wall", "-Wextra",
              "-Werror", "-Wno-unused-parameter", "-Wformat-truncation=1",

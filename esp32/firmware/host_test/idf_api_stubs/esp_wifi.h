@@ -23,6 +23,8 @@ esp_err_t esp_wifi_init(const wifi_init_config_t *);
 esp_err_t esp_wifi_set_mode(wifi_mode_t);
 esp_err_t esp_wifi_set_config(wifi_interface_t, wifi_config_t *);
 esp_err_t esp_wifi_start(void);
+typedef enum { WIFI_PS_NONE, WIFI_PS_MIN_MODEM, WIFI_PS_MAX_MODEM } wifi_ps_type_t;
+esp_err_t esp_wifi_set_ps(wifi_ps_type_t type);
 esp_err_t esp_wifi_connect(void);
 esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *, bool);
 esp_err_t esp_wifi_scan_get_ap_num(uint16_t *);

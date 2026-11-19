@@ -27,7 +27,7 @@ int hg_backend_post(const char *path, const char *json)
     esp_http_client_config_t config = {
         .url = url,
         .method = HTTP_METHOD_POST,
-        .timeout_ms = 3000,
+        .timeout_ms = HONEYGUARD_BACKEND_TIMEOUT_MS,
         .disable_auto_redirect = true,
     };
 

@@ -1,8 +1,28 @@
 # HONEYGUARD hardware setup and validation
 
 Target: ESP32-WROOM-32 module (ESP32-D0WD-V3 chip, 4 MB flash) on a
-development board with a USB-to-UART bridge. No wiring is needed: the board is
-powered and programmed over USB.
+development board with a USB-to-UART bridge (tested: ESP32 DevKit V1, CP210x).
+The board is powered and programmed over USB.
+
+**Demonstration LEDs.**
+
+| LED | Pin | Normal | Attack (until 5 s after the last event) |
+|---|---|---|---|
+| Device LED: external LED standing in for the guarded IoT device (e.g. a CCTV camera) | D23 | **on** | **off** |
+| Alert LED: the DevKit V1 built-in blue LED (not fitted on every board) | D2 | off | **fast blink** |
+
+Device LED wiring (tested layout, breadboard rows 30-32):
+
+```text
+D23 (A30) ── row 30 ──[ 220-330 Ω resistor E30-E31 ]── row 31 ──► LED long leg (+) A31
+GND (E32) ── row 32 ◄──────────────────────────────────────────── LED short leg (−) A32
+```
+
+Pins and timing are set in `wifi_config.h` (`HONEYGUARD_DEVICE_LED_GPIO`,
+`HONEYGUARD_ALERT_LED_GPIO`, `HONEYGUARD_ALERT_HOLD_MS`; -1 disables an LED).
+Avoid GPIO 0, 12 and 15 (they affect booting) and 6-11 (used by the flash).
+The LEDs are a visual simulation: HONEYGUARD does not switch or protect a real
+device.
 
 **Use an isolated network.** The board exposes Telnet and MQTT services that
 accept any login. Put it on a lab router or a phone hotspot that you control,
@@ -115,6 +135,7 @@ HONEYGUARD: Starting HONEYGUARD 2.0.0, node HONEYGUARD-ESP32-01
 HONEYGUARD: Backend: http://192.168.4.10:8000  device token: set
 HONEYGUARD: Services: HTTP=1 TELNET=1 MQTT=1  capture passwords=0
 HG_REPORT: reporter started: backend http://192.168.4.10:8000, queue 12
+HONEYGUARD: Wi-Fi power save: off
 HONEYGUARD: Scanning nearby Wi-Fi networks
 HONEYGUARD: Connected; IP: 192.168.4.23
 HONEYGUARD: HTTP honeypot listening on port 80

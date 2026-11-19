@@ -7,6 +7,7 @@ idf_component_register(
         "http_detect.c"
         "telnet_honeypot.c"
         "mqtt_honeypot.c"
+        "status_led.c"
     INCLUDE_DIRS "."
     REQUIRES
         esp_wifi
@@ -16,5 +17,6 @@ idf_component_register(
         esp_http_server
         esp_http_client
         esp_hw_support
+        esp_driver_gpio
         lwip
 )

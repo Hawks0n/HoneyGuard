@@ -1,6 +1,9 @@
 /* Unit tests for the HTTP reporting gate and password redaction. */
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 #include "http_detect.h"
 
@@ -92,6 +95,48 @@ int main(void)
     CHECK(strcmp(redact("oldpassword_hint=abc"), "oldpassword_hint=abc") == 0);
     CHECK(strcmp(redact("compass=north"), "compass=north") == 0);
     hg_http_redact_passwords(NULL);
+
+    /* Peer address text (the board reported 0.0.0.0 before this fix). */
+    {
+        char out[64];
+        struct sockaddr_in v4;
+        struct sockaddr_in6 v6;
+        struct sockaddr other;
+
+        memset(&v4, 0, sizeof(v4));
+        v4.sin_family = AF_INET;
+        inet_pton(AF_INET, "172.21.188.169", &v4.sin_addr);
+        CHECK(hg_http_peer_to_text((struct sockaddr *)&v4, out, sizeof(out)));
+        CHECK(strcmp(out, "172.21.188.169") == 0);
+
+        /* What esp_http_server actually returns for an IPv4 client. */
+        memset(&v6, 0, sizeof(v6));
+        v6.sin6_family = AF_INET6;
+        inet_pton(AF_INET6, "::ffff:172.21.188.169", &v6.sin6_addr);
+        CHECK(hg_http_peer_to_text((struct sockaddr *)&v6, out, sizeof(out)));
+        CHECK(strcmp(out, "172.21.188.169") == 0);
+
+        inet_pton(AF_INET6, "2401:4900:c920:71f6::1", &v6.sin6_addr);
+        CHECK(hg_http_peer_to_text((struct sockaddr *)&v6, out, sizeof(out)));
+        CHECK(strcmp(out, "2401:4900:c920:71f6::1") == 0);
+
+        /* Not mapped: ::1 must not be read as an IPv4 address. */
+        inet_pton(AF_INET6, "::1", &v6.sin6_addr);
+        CHECK(hg_http_peer_to_text((struct sockaddr *)&v6, out, sizeof(out)));
+        CHECK(strcmp(out, "::1") == 0);
+
+        memset(&other, 0, sizeof(other));
+        other.sa_family = AF_UNIX;
+        CHECK(!hg_http_peer_to_text(&other, out, sizeof(out)));
+        CHECK(strcmp(out, "0.0.0.0") == 0);
+        CHECK(!hg_http_peer_to_text(NULL, out, sizeof(out)));
+        CHECK(strcmp(out, "0.0.0.0") == 0);
+
+        /* Too small for the text: fails safely, stays terminated. */
+        char tiny[8];
+        CHECK(!hg_http_peer_to_text((struct sockaddr *)&v4, tiny, sizeof(tiny)));
+        CHECK(strcmp(tiny, "0.0.0") == 0 || strcmp(tiny, "0.0.0.0") == 0);
+    }
 
     printf("%s (%d failure%s)\n", failures ? "FAILED" : "http_detect: all checks passed",
            failures, failures == 1 ? "" : "s");

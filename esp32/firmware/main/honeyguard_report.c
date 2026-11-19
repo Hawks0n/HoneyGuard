@@ -129,6 +129,9 @@ void honeyguard_report_event(
         return;
     }
 
+    /* Before rate limiting: the LED shows every detection. */
+    hg_platform_event_seen();
+
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
         return;
     }
