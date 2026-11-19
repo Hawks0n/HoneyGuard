@@ -22,7 +22,9 @@ python -m pytest -rs
 ## Result
 
 **229 passed, 41 skipped, 0 failed** (98 s). The suite was run twice in full
-with the same result.
+with the same result. After the Wi-Fi wait change (19 November) it gives
+**230 passed, 41 skipped, 0 failed**: one reporter test was added (events
+wait for Wi-Fi, heartbeat follows the connection).
 
 | File | What it covers | Passed | Skipped |
 |---|---|---:|---:|
@@ -86,7 +88,7 @@ are unit-tested in C.
 | Network | phone hotspot, 2.4 GHz, WPA2-PSK; laptop 172.21.188.169, ESP32 172.21.188.56 |
 | Demo LEDs | device LED on GPIO 23 (D23) through a resistor; alert LED = on-board blue LED, GPIO 2 |
 
-All checks H1-H15 in HARDWARE_GUIDE.md §8 passed; the evidence is listed there.
+All checks H1-H16 in HARDWARE_GUIDE.md §8 passed; the evidence is listed there.
 Highlights:
 
 - **Attacks on all three services** (HTTP, Telnet, MQTT with Mosquitto 2.1.4)
@@ -99,7 +101,12 @@ Highlights:
   with the hotspot switched off the board reconnected with the same IP and
   no reboot.
 - **1-hour run:** 62 minutes without reset, free heap flat at about 179.5 KB
-  (lowest 169.6 KB), 57 heartbeats in a row accepted, nothing dropped.
+  (lowest 169.6 KB), 57 heartbeats in a row accepted, nothing dropped. The
+  board then kept running to 87 minutes for the flood test.
+- **Port flood:** 50 MQTT connections in about 1 s, all accepted, no reset.
+  15 events reported, 15 dropped (queue full), 20 dropped (rate limit),
+  50 in total. MQTT worked normally afterwards; free heap dipped to 176.4 KB
+  and was back at 179.4 KB within 3 minutes.
 
 The FastAPI backend served the board for all of these tests, so
 `backend/main.py` has now run in practice. On Windows the test suite
@@ -112,21 +119,21 @@ gcc with sanitizers.
 |---|---|
 | HTTP events stored with source 0.0.0.0 (the web server's IPv6 socket returned an IPv4-mapped address) | address converted correctly (`hg_http_peer_to_text`); 3 early events keep 0.0.0.0 |
 | Occasional heartbeat timeouts | Wi-Fi modem sleep switched off; backend timeout 5 s; none failed afterwards except during network changes |
+| First heartbeat after boot failed (sent before Wi-Fi was up) | reporter waits for Wi-Fi; first heartbeat 2 s after connecting. On the board: `heartbeat waiting for Wi-Fi`, then the first heartbeat accepted (`200 OK`) |
+| A few garbled characters in the serial monitor | Windows power saving switched off for the CP210x and USB root hubs; boot logs clean afterwards |
 | Demo LED wired to D23, firmware used GPIO 2 | device LED on GPIO 23, blue on-board LED as the attack indicator |
 
 ### Known limitations seen on the board
 
 - If the backend is unreachable for more than about 45 s, an event is
   dropped after 5 attempts (it is counted in the health log).
-- The first heartbeat after a Wi-Fi change can fail; the next one succeeds.
-- The serial monitor sometimes shows a few garbled characters (USB power
-  saving on the laptop); the firmware is not affected.
+- A flood of connections is rate-limited: at most 30 events per service
+  per minute are reported; the rest are counted as dropped, not stored.
 
 ## Not run
 
 | Item | Reason | Next action |
 |---|---|---|
-| Port flood test (HARDWARE_GUIDE.md §7) | not done on the board | run the loop in §7 and check for no reset |
 | FastAPI copy of `tests/test_api.py` with full results recorded | run on Windows, per-file numbers not recorded | `python -m pytest tests/test_api.py -k fastapi` |
 
 ## Changes since the handover baseline that these results cover

@@ -84,8 +84,11 @@ most 30 events per minute; per session Telnet reports at most 10 and MQTT 8
 plus one disconnect summary. When the backend is unreachable an event is
 retried 5 times (1, 2, 4, 8 s backoff, 5 s timeout each) and then dropped;
 the queue fills and further events are counted as dropped. Services never wait
-on the network, so a dead backend cannot stall them. Drop counters go to the
-backend in every heartbeat and appear in the serial log with heap figures.
+on the network, so a dead backend cannot stall them. While Wi-Fi is down the
+reporter does not try at all: events wait in the queue (without using up
+their attempts) and heartbeats are skipped; after Wi-Fi connects, the first
+heartbeat goes out after 2 s. Drop counters go to the backend in every
+heartbeat and appear in the serial log with heap figures.
 
 ### Per-service behaviour
 

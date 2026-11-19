@@ -198,7 +198,7 @@ curl -s -H "Authorization: Bearer $ADMIN" http://<backend-ip>:8000/blockchain/ve
 | Backend down | stop the backend, run the MQTT and Telnet tests, wait 10 s, start it again | services keep answering throughout; serial log shows `not delivered (attempt n/5)`; after restart, events still queued arrive (up to 12; older ones are counted as dropped) |
 | Backend restart | restart the backend | events from before the restart are still listed; verify is still valid |
 | Wi-Fi loss | switch the router off for 30 s, then on | log shows `Wi-Fi disconnected; reason=...; retrying`, then `Connected; IP`; all three ports answer again without a reboot |
-| Port flood | `for i in $(seq 50); do nc -w1 $ESP 1883 </dev/null; done` | no reset; MQTT keeps working; at most 30 MQTT events per minute are queued |
+| Port flood | Linux: `for i in $(seq 50); do nc -w1 $ESP 1883 </dev/null; done`. Windows PowerShell: `1..50 \| % { $c = New-Object Net.Sockets.TcpClient; $c.Connect("<esp-ip>",1883); $c.Close() }` | no reset; MQTT keeps working; at most 30 MQTT events per minute are queued |
 | Long run | leave running 1 hour with occasional traffic | no reset; `health:` heap "lowest" stays roughly stable |
 
 ## 8. Validation checklist
@@ -225,3 +225,4 @@ the FastAPI backend, phone hotspot on 2.4 GHz). Details in TEST_RESULTS.md.
 | H13 | Wi-Fi-loss recovery | PASS | hotspot switched off and on (and restarted on another channel on 19 Nov): `reason=...; retrying`, then `Connected; IP: 172.21.188.56`, no reboot |
 | H14 | 1-hour run without reset; heap figures recorded | PASS | 19 Nov: 3,737 s (62 min) uptime, no reset; free heap 179.1-179.5 KB throughout, lowest 169.6 KB (reached while handling an attack at 520 s, unchanged after); 57 heartbeats in a row `200 OK`; 1 event delivered, 0 dropped. An earlier 56-minute run on 18 Nov gave the same figures |
 | H15 | Demonstration LEDs | PASS | device LED on D23 stays on normally and goes off for 5 s after each detected attack; the on-board blue LED (GPIO 2) blinks during that time; also works while the backend is down |
+| H16 | Port flood (section 7) | PASS | 19 Nov: 50 MQTT connections from PowerShell, all accepted, no reset; reported 15, dropped 15 (queue full) + 20 (rate limit); `mosquitto_pub` worked afterwards; heap back to 179.4 KB within 3 min |
