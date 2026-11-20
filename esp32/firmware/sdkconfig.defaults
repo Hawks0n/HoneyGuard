@@ -1,0 +1,12 @@
+# HONEYGUARD settings that differ from ESP-IDF defaults.
+# Used only when sdkconfig is absent (for example after `idf.py fullclean`
+# and deleting sdkconfig, or for a different chip target).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# 1.5 MB app partition: three services plus Wi-Fi, HTTP server and client
+# leave too little margin in the default 1 MB partition.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# HTTP 4 clients + 3 internal, Telnet listener + 2, MQTT listener + 1,
+# reporter 1 = 13 sockets; 16 leaves room for a refused-connection socket.
+CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_HTTPD_MAX_URI_LEN=512
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
