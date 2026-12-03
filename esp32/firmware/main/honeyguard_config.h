@@ -67,6 +67,25 @@
 #ifndef HONEYGUARD_ALERT_HOLD_MS
 #define HONEYGUARD_ALERT_HOLD_MS 5000
 #endif
+
+/* Three extra demo LEDs. ON steady in normal operation; while an attack is
+ * in progress they BLINK together with the blue alert LED. Each pin ->
+ * resistor -> LED -> GND, like the device LED. -1 = no LED. */
+#ifndef HONEYGUARD_EXTRA_LED1_GPIO
+#define HONEYGUARD_EXTRA_LED1_GPIO 18
+#endif
+#ifndef HONEYGUARD_EXTRA_LED2_GPIO
+#define HONEYGUARD_EXTRA_LED2_GPIO 19
+#endif
+#ifndef HONEYGUARD_EXTRA_LED3_GPIO
+#define HONEYGUARD_EXTRA_LED3_GPIO 21
+#endif
+#ifndef HONEYGUARD_EXTRA_LED4_GPIO
+#define HONEYGUARD_EXTRA_LED4_GPIO 22
+#endif
+#ifndef HONEYGUARD_EXTRA_LED5_GPIO
+#define HONEYGUARD_EXTRA_LED5_GPIO 25
+#endif
 /* Time allowed to connect to the backend and get its answer. */
 #ifndef HONEYGUARD_BACKEND_TIMEOUT_MS
 #define HONEYGUARD_BACKEND_TIMEOUT_MS 5000

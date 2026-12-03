@@ -38,7 +38,11 @@ def test_http_gate_and_redaction_unit_tests(tmp_path):
      "-DHONEYGUARD_ENABLE_MQTT=0"],
     ["-DHONEYGUARD_CAPTURE_PASSWORDS=1", "-DHONEYGUARD_HTTP_REPORT_ALL=1",
      "-DHONEYGUARD_TELNET_FAKE_SHELL=0", '-DHONEYGUARD_DEVICE_TOKEN="t"',
-     "-DHONEYGUARD_DEVICE_LED_GPIO=-1", "-DHONEYGUARD_ALERT_LED_GPIO=-1"],
+     "-DHONEYGUARD_DEVICE_LED_GPIO=-1", "-DHONEYGUARD_ALERT_LED_GPIO=-1",
+     "-DHONEYGUARD_EXTRA_LED1_GPIO=-1", "-DHONEYGUARD_EXTRA_LED2_GPIO=-1",
+     "-DHONEYGUARD_EXTRA_LED3_GPIO=-1",
+     "-DHONEYGUARD_EXTRA_LED4_GPIO=-1",
+     "-DHONEYGUARD_EXTRA_LED5_GPIO=-1"],
 ])
 def test_esp_only_files_pass_syntax_and_type_check(defines):
     """Against hand-written API declarations, not the real ESP-IDF. This
